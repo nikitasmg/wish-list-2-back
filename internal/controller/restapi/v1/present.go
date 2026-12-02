@@ -58,6 +58,7 @@ func (h *presentHandler) getReservationNames(c *fiber.Ctx) error {
 }
 
 func (h *presentHandler) getAll(c *fiber.Ctx) error {
+	c.Set("Cache-Control", "no-store")
 	wishlistID, err := uuid.Parse(c.Params("wishlistId"))
 	if err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(response.Error("invalid wishlist ID"))

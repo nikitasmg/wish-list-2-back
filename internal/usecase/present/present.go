@@ -168,17 +168,13 @@ func (uc *presentUseCase) GetAllByWishlist(ctx context.Context, wishlistID, view
 	if err != nil {
 		return nil, err
 	}
-	if viewerID == uuid.Nil {
-		return presents, nil
-	}
-
-	// Владелец видит факт брони, но не имя: страница обещает гостям, что
-	// именинник не узнает, кто что дарит.
+	// Настройка скрывает имена от всех гостей. Владелец открывает их
+	// только отдельным явным запросом GetReservationNames.
 	w, err := uc.wishlistRepo.GetByID(ctx, wishlistID)
 	if err != nil {
 		return nil, fmt.Errorf("wishlist not found: %w", err)
 	}
-	if w.UserID == viewerID {
+	if !w.Settings.ShowGiftAvailability || w.UserID == viewerID {
 		for i := range presents {
 			presents[i].ReservedByName = ""
 		}

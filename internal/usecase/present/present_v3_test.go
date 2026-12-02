@@ -23,7 +23,7 @@ func TestGetAllByWishlist_ReserverNameOnlyForGuests(t *testing.T) {
 	uc := newPresentUC(pr, wr, &mockminio.MockFileStorage{})
 
 	wid := uuid.New()
-	wr.On("GetByID", mock.Anything, wid).Return(entity.Wishlist{ID: wid, UserID: owner}, nil)
+	wr.On("GetByID", mock.Anything, wid).Return(entity.Wishlist{ID: wid, UserID: owner, Settings: entity.Settings{ShowGiftAvailability: true}}, nil)
 	pr.On("GetAllByWishlistID", mock.Anything, wid).Return([]entity.Present{
 		{ID: uuid.New(), Reserved: true, ReservedByName: "Аня"},
 	}, nil)

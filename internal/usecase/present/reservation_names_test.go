@@ -3,6 +3,7 @@ package present_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/google/uuid"
@@ -58,5 +59,38 @@ func TestGetReservationNames(t *testing.T) {
 			pr.AssertExpectations(t)
 			wr.AssertExpectations(t)
 		})
+	}
+}
+func TestGetAllByWishlist_NameVisibilitySetting(t *testing.T) {
+	for _, show := range []bool{false, true} {
+		for _, viewer := range []struct {
+			name    string
+			id      uuid.UUID
+			isOwner bool
+		}{
+			{name: "anonymous", id: uuid.Nil},
+			{name: "signed-in guest", id: uuid.New()},
+			{name: "owner", id: owner, isOwner: true},
+		} {
+			t.Run(fmt.Sprintf("show=%t/%s", show, viewer.name), func(t *testing.T) {
+				pr := &mockrepo.MockPresentRepo{}
+				wr := &mockrepo.MockWishlistRepo{}
+				uc := newPresentUC(pr, wr, &mockminio.MockFileStorage{})
+				wid := uuid.New()
+				wr.On("GetByID", mock.Anything, wid).Return(entity.Wishlist{ID: wid, UserID: owner, Settings: entity.Settings{ShowGiftAvailability: show}}, nil)
+				pr.On("GetAllByWishlistID", mock.Anything, wid).Return([]entity.Present{{ID: uuid.New(), Reserved: true, ReservedByName: "Аня"}}, nil)
+				got, err := uc.GetAllByWishlist(context.Background(), wid, viewer.id)
+				require.NoError(t, err)
+				require.Len(t, got, 1)
+				assert.True(t, got[0].Reserved)
+				if show && !viewer.isOwner {
+					assert.Equal(t, "Аня", got[0].ReservedByName)
+				} else {
+					assert.Empty(t, got[0].ReservedByName)
+				}
+				pr.AssertExpectations(t)
+				wr.AssertExpectations(t)
+			})
+		}
 	}
 }
