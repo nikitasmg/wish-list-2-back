@@ -116,6 +116,11 @@ func (m *MockPresentUC) GetByID(ctx context.Context, userID, id uuid.UUID) (enti
 	return args.Get(0).(entity.Present), args.Error(1)
 }
 
+func (m *MockPresentUC) GetReservationNames(ctx context.Context, userID, wishlistID uuid.UUID) (map[uuid.UUID]string, error) {
+	args := m.Called(ctx, userID, wishlistID)
+	return args.Get(0).(map[uuid.UUID]string), args.Error(1)
+}
+
 func (m *MockPresentUC) GetAllByWishlist(ctx context.Context, wishlistID, viewerID uuid.UUID) ([]entity.Present, error) {
 	args := m.Called(ctx, wishlistID, viewerID)
 	return args.Get(0).([]entity.Present), args.Error(1)

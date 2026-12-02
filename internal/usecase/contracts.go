@@ -223,6 +223,8 @@ type PresentUseCase interface {
 	// GetAllByWishlist: viewerID — залогиненный пользователь или uuid.Nil.
 	// Владельцу не отдаётся имя забронировавшего гостя.
 	GetAllByWishlist(ctx context.Context, wishlistID, viewerID uuid.UUID) ([]entity.Present, error)
+	// GetReservationNames is an explicit owner-only reveal; empty names remain anonymous.
+	GetReservationNames(ctx context.Context, userID, wishlistID uuid.UUID) (map[uuid.UUID]string, error)
 	Update(ctx context.Context, userID, id uuid.UUID, input CreatePresentInput) (entity.Present, error)
 	Delete(ctx context.Context, userID, wishlistID, id uuid.UUID) error
 	// Reserve и Release принимают гостя из куки: бронь ставится от его имени,

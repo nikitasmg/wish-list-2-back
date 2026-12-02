@@ -40,6 +40,23 @@ func (h *presentHandler) getOne(c *fiber.Ctx) error {
 	return c.JSON(response.Data(present))
 }
 
+func (h *presentHandler) getReservationNames(c *fiber.Ctx) error {
+	c.Set("Cache-Control", "no-store")
+	userID, err := getUserID(c)
+	if err != nil {
+		return c.Status(fiber.StatusUnauthorized).JSON(response.Error(err.Error()))
+	}
+	wishlistID, err := uuid.Parse(c.Params("wishlistId"))
+	if err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(response.Error("invalid wishlist ID"))
+	}
+	names, err := h.uc.GetReservationNames(c.Context(), userID, wishlistID)
+	if err != nil {
+		return ownerError(c, err, fiber.StatusInternalServerError)
+	}
+	return c.JSON(response.Data(names))
+}
+
 func (h *presentHandler) getAll(c *fiber.Ctx) error {
 	wishlistID, err := uuid.Parse(c.Params("wishlistId"))
 	if err != nil {

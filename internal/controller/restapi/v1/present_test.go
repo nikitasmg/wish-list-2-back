@@ -203,3 +203,50 @@ func TestGetAllPresents_PassesViewer(t *testing.T) {
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 	pm.AssertExpectations(t)
 }
+func TestReservationNames_ProtectedRoute(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		token     bool
+		forbidden bool
+		badID     bool
+		status    int
+	}{
+		{name: "owner", token: true, status: fiber.StatusOK},
+		{name: "anonymous", status: fiber.StatusBadRequest},
+		{name: "other user", token: true, forbidden: true, status: fiber.StatusForbidden},
+		{name: "bad id", token: true, badID: true, status: fiber.StatusBadRequest},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pm := &MockPresentUC{}
+			app := setupPresentApp(pm)
+			viewer, wid, pid := uuid.New(), uuid.New(), uuid.New()
+			if tc.token && !tc.badID {
+				var err error
+				if tc.forbidden {
+					err = usecase.ErrForbidden
+				}
+				pm.On("GetReservationNames", mock.Anything, viewer, wid).Return(map[uuid.UUID]string{pid: "Аня"}, err)
+			}
+			pathID := wid.String()
+			if tc.badID {
+				pathID = "invalid"
+			}
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/wishlists/"+pathID+"/reservations", nil)
+			if tc.token {
+				req.Header.Set("Authorization", "Bearer "+makeTestToken(viewer))
+			}
+			resp, err := app.Test(req)
+			require.NoError(t, err)
+			assert.Equal(t, tc.status, resp.StatusCode)
+			if tc.status == fiber.StatusOK {
+				var body struct {
+					Data map[string]string `json:"data"`
+				}
+				require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
+				assert.Equal(t, map[string]string{pid.String(): "Аня"}, body.Data)
+				assert.Equal(t, "no-store", resp.Header.Get("Cache-Control"))
+			}
+			pm.AssertExpectations(t)
+		})
+	}
+}

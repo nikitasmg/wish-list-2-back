@@ -101,6 +101,7 @@ func NewRouter(
 	protected.Put("/wishlists/poll-options/:optionId/hidden", guestH.setPollOptionHidden)
 
 	// Presents (protected)
+	protected.Get("/wishlists/:wishlistId/reservations", presentH.getReservationNames)
 	protected.Post("/wishlists/:wishlistId/presents", presentH.create)
 	protected.Get("/presents/:id", presentH.getOne)
 	protected.Put("/presents/:id", presentH.update)

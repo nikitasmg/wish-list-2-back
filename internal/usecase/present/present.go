@@ -146,6 +146,23 @@ func (uc *presentUseCase) GetByID(ctx context.Context, userID, id uuid.UUID) (en
 	return p, nil
 }
 
+func (uc *presentUseCase) GetReservationNames(ctx context.Context, userID, wishlistID uuid.UUID) (map[uuid.UUID]string, error) {
+	if err := uc.assertOwner(ctx, userID, wishlistID); err != nil {
+		return nil, err
+	}
+	presents, err := uc.presentRepo.GetAllByWishlistID(ctx, wishlistID)
+	if err != nil {
+		return nil, fmt.Errorf("get reservations: %w", err)
+	}
+	names := make(map[uuid.UUID]string)
+	for _, present := range presents {
+		if present.Reserved {
+			names[present.ID] = present.ReservedByName
+		}
+	}
+	return names, nil
+}
+
 func (uc *presentUseCase) GetAllByWishlist(ctx context.Context, wishlistID, viewerID uuid.UUID) ([]entity.Present, error) {
 	presents, err := uc.presentRepo.GetAllByWishlistID(ctx, wishlistID)
 	if err != nil {
