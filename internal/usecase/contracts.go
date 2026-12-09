@@ -186,7 +186,7 @@ type WishlistUseCase interface {
 	// CreateFromSystemTemplate копирует блоки шаблона вместе с текстами-подсказками:
 	// пользователь заменит их в конструкторе.
 	CreateFromSystemTemplate(ctx context.Context, userID uuid.UUID, input CreateFromSystemTemplateInput) (entity.Wishlist, error)
-	GetByID(ctx context.Context, id uuid.UUID) (entity.Wishlist, error)
+	GetByID(ctx context.Context, id, viewerID uuid.UUID) (entity.Wishlist, error)
 	// GetByShortID — публичная страница: скрытые блоки вырезаются, нераскрытые
 	// секреты отдаются без содержимого, просмотр засчитывается гостю.
 	GetByShortID(ctx context.Context, shortID string, guestID uuid.UUID) (entity.Wishlist, error)
@@ -236,8 +236,8 @@ type PresentUseCase interface {
 	Reorder(ctx context.Context, userID, wishlistID uuid.UUID, ids []uuid.UUID) error
 	// SetGifted — владелец отмечает, что подарок уже подарен.
 	SetGifted(ctx context.Context, userID, id uuid.UUID, gifted bool) (entity.Present, error)
-	Join(ctx context.Context, id uuid.UUID) error
-	Leave(ctx context.Context, id uuid.UUID) error
+	Join(ctx context.Context, id, guestID uuid.UUID) error
+	Leave(ctx context.Context, id, guestID uuid.UUID) error
 }
 
 // UploadUseCase — загрузка файлов
@@ -279,7 +279,7 @@ type GuestbookInput struct {
 // словом Owner требуют userID и проверяют, что вишлист принадлежит ему.
 type GuestDataUseCase interface {
 	SubmitRSVP(ctx context.Context, wishlistID uuid.UUID, blockID string, guestID uuid.UUID, input RSVPInput) (entity.RSVPResponse, error)
-	MyRSVP(ctx context.Context, blockID string, guestID uuid.UUID) (*entity.RSVPResponse, error)
+	MyRSVP(ctx context.Context, blockID string, guestID uuid.UUID, wishlistIDs ...uuid.UUID) (*entity.RSVPResponse, error)
 	OwnerRSVPSummary(ctx context.Context, userID, wishlistID uuid.UUID, blockID string) (entity.RSVPSummary, error)
 
 	// RSVPGuests — «Кто идёт», если организатор включил его в блоке.
@@ -293,11 +293,11 @@ type GuestDataUseCase interface {
 	OwnerSetPollOptionHidden(ctx context.Context, userID, optionID uuid.UUID, hidden bool) error
 
 	SuggestTrack(ctx context.Context, wishlistID uuid.UUID, blockID string, guestID uuid.UUID, title string) ([]entity.PlaylistTrack, error)
-	Tracks(ctx context.Context, blockID string, guestID uuid.UUID) ([]entity.PlaylistTrack, error)
+	Tracks(ctx context.Context, blockID string, guestID uuid.UUID, wishlistIDs ...uuid.UUID) ([]entity.PlaylistTrack, error)
 	ToggleTrackVote(ctx context.Context, trackID, guestID uuid.UUID) ([]entity.PlaylistTrack, error)
 
 	AddGuestbookEntry(ctx context.Context, wishlistID uuid.UUID, blockID string, guestID uuid.UUID, input GuestbookInput) (entity.GuestbookEntry, error)
-	Guestbook(ctx context.Context, blockID string, guestID uuid.UUID) ([]entity.GuestbookEntry, error)
+	Guestbook(ctx context.Context, blockID string, guestID uuid.UUID, wishlistIDs ...uuid.UUID) ([]entity.GuestbookEntry, error)
 	OwnerGuestbook(ctx context.Context, userID, wishlistID uuid.UUID, blockID string) ([]entity.GuestbookEntry, error)
 	OwnerSetGuestbookHidden(ctx context.Context, userID, entryID uuid.UUID, hidden bool) error
 }

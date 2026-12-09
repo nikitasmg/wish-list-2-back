@@ -39,11 +39,14 @@ func TestGetAllByWishlist_ReserverNameOnlyForGuests(t *testing.T) {
 
 func TestReserve_PassesTrimmedName(t *testing.T) {
 	pr := &mockrepo.MockPresentRepo{}
-	uc := newPresentUC(pr, &mockrepo.MockWishlistRepo{}, &mockminio.MockFileStorage{})
+	wr := &mockrepo.MockWishlistRepo{}
+	uc := newPresentUC(pr, wr, &mockminio.MockFileStorage{})
 
 	id, guest := uuid.New(), uuid.New()
 	pr.On("Reserve", mock.Anything, id, guest, "Аня").Return(true, nil)
 
+	pr.On("GetByID", mock.Anything, id).Return(entity.Present{ID: id}, nil)
+	wr.On("GetByID", mock.Anything, mock.Anything).Return(entity.Wishlist{}, nil)
 	require.NoError(t, uc.Reserve(context.Background(), id, guest, "  Аня  "))
 	pr.AssertExpectations(t)
 }

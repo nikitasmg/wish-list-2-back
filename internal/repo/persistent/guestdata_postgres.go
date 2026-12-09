@@ -43,6 +43,7 @@ func (r *guestDataRepo) UpsertRSVP(ctx context.Context, response entity.RSVPResp
 
 	err := r.db.WithContext(ctx).Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "block_id"}, {Name: "guest_id"}},
+		Where:     clause.Where{Exprs: []clause.Expression{clause.Expr{SQL: "rsvp_responses.wishlist_id = EXCLUDED.wishlist_id"}}},
 		DoUpdates: clause.AssignmentColumns([]string{"name", "going", "plus_one", "kids", "menu", "transfer", "comment", "answers", "updated_at"}),
 	}).Create(&m).Error
 	if err != nil {
@@ -51,9 +52,9 @@ func (r *guestDataRepo) UpsertRSVP(ctx context.Context, response entity.RSVPResp
 	return nil
 }
 
-func (r *guestDataRepo) ListRSVP(ctx context.Context, blockID string) ([]entity.RSVPResponse, error) {
+func (r *guestDataRepo) ListRSVP(ctx context.Context, blockID string, wishlistIDs ...uuid.UUID) ([]entity.RSVPResponse, error) {
 	var models []RSVPResponseModel
-	if err := r.db.WithContext(ctx).
+	if err := guestListScope(r.db.WithContext(ctx), "wishlist_id", wishlistIDs).
 		Where("block_id = ?", blockID).
 		Order("created_at").
 		Find(&models).Error; err != nil {
@@ -78,7 +79,7 @@ func (r *guestDataRepo) ListRSVP(ctx context.Context, blockID string) ([]entity.
 // переголосовании старые варианты снимаются, а не копятся рядом с новыми.
 func (r *guestDataRepo) ReplacePollChoices(ctx context.Context, wishlistID uuid.UUID, blockID string, guestID uuid.UUID, optionIDs []string) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Where("block_id = ? AND guest_id = ?", blockID, guestID).
+		if err := tx.Where("wishlist_id = ? AND block_id = ? AND guest_id = ?", wishlistID, blockID, guestID).
 			Delete(&PollChoiceModel{}).Error; err != nil {
 			return fmt.Errorf("guestDataRepo.ReplacePollChoices: delete: %w", err)
 		}
@@ -93,12 +94,12 @@ func (r *guestDataRepo) ReplacePollChoices(ctx context.Context, wishlistID uuid.
 }
 
 // CountPollChoices — сколько голосов у каждого варианта и что выбрал этот гость.
-func (r *guestDataRepo) CountPollChoices(ctx context.Context, blockID string, guestID uuid.UUID) (map[string]int, []string, error) {
+func (r *guestDataRepo) CountPollChoices(ctx context.Context, blockID string, guestID uuid.UUID, wishlistIDs ...uuid.UUID) (map[string]int, []string, error) {
 	var rows []struct {
 		OptionID string
 		Count    int
 	}
-	if err := r.db.WithContext(ctx).Model(&PollChoiceModel{}).
+	if err := guestListScope(r.db.WithContext(ctx), "wishlist_id", wishlistIDs).Model(&PollChoiceModel{}).
 		Select("option_id, count(*) as count").
 		Where("block_id = ?", blockID).
 		Group("option_id").
@@ -113,7 +114,7 @@ func (r *guestDataRepo) CountPollChoices(ctx context.Context, blockID string, gu
 
 	var mine []string
 	if guestID != uuid.Nil {
-		if err := r.db.WithContext(ctx).Model(&PollChoiceModel{}).
+		if err := guestListScope(r.db.WithContext(ctx), "wishlist_id", wishlistIDs).Model(&PollChoiceModel{}).
 			Where("block_id = ? AND guest_id = ?", blockID, guestID).
 			Order("created_at").
 			Pluck("option_id", &mine).Error; err != nil {
@@ -144,8 +145,8 @@ func (r *guestDataRepo) CountPollOptionsByGuest(ctx context.Context, blockID str
 	return count, nil
 }
 
-func (r *guestDataRepo) ListPollOptions(ctx context.Context, blockID string, guestID uuid.UUID, includeHidden bool) ([]entity.PollOption, error) {
-	query := r.db.WithContext(ctx).Where("block_id = ?", blockID)
+func (r *guestDataRepo) ListPollOptions(ctx context.Context, blockID string, guestID uuid.UUID, includeHidden bool, wishlistIDs ...uuid.UUID) ([]entity.PollOption, error) {
+	query := guestListScope(r.db.WithContext(ctx), "wishlist_id", wishlistIDs).Where("block_id = ?", blockID)
 	if !includeHidden {
 		query = query.Where("hidden = ?", false)
 	}
@@ -201,7 +202,7 @@ func (r *guestDataRepo) CreateTrack(ctx context.Context, wishlistID uuid.UUID, b
 // ListTracks — треки с числом голосов, сразу отсортированные так, как их
 // показывает страница: считать и сортировать на стороне Go означало бы тянуть
 // все голоса в память.
-func (r *guestDataRepo) ListTracks(ctx context.Context, blockID string, guestID uuid.UUID) ([]entity.PlaylistTrack, error) {
+func (r *guestDataRepo) ListTracks(ctx context.Context, blockID string, guestID uuid.UUID, wishlistIDs ...uuid.UUID) ([]entity.PlaylistTrack, error) {
 	var rows []struct {
 		ID        uuid.UUID
 		Title     string
@@ -211,7 +212,7 @@ func (r *guestDataRepo) ListTracks(ctx context.Context, blockID string, guestID 
 		VotedByMe bool
 	}
 
-	err := r.db.WithContext(ctx).Model(&PlaylistTrackModel{}).
+	err := guestListScope(r.db.WithContext(ctx), "playlist_tracks.wishlist_id", wishlistIDs).Model(&PlaylistTrackModel{}).
 		Select(`playlist_tracks.id,
 			playlist_tracks.title,
 			playlist_tracks.guest_id,
@@ -294,8 +295,8 @@ func (r *guestDataRepo) CreateGuestbookEntry(ctx context.Context, entry entity.G
 
 // ListGuestbook — записи блока. includeHidden=true только для владельца:
 // гостю скрытые записи не отдаются вовсе, иначе «скрыть» ничего не скрывает.
-func (r *guestDataRepo) ListGuestbook(ctx context.Context, blockID string, guestID uuid.UUID, includeHidden bool) ([]entity.GuestbookEntry, error) {
-	query := r.db.WithContext(ctx).Model(&GuestbookEntryModel{}).Where("block_id = ?", blockID)
+func (r *guestDataRepo) ListGuestbook(ctx context.Context, blockID string, guestID uuid.UUID, includeHidden bool, wishlistIDs ...uuid.UUID) ([]entity.GuestbookEntry, error) {
+	query := guestListScope(r.db.WithContext(ctx), "wishlist_id", wishlistIDs).Model(&GuestbookEntryModel{}).Where("block_id = ?", blockID)
 	if !includeHidden {
 		query = query.Where("hidden = ?", false)
 	}
@@ -334,4 +335,11 @@ func (r *guestDataRepo) SetGuestbookHidden(ctx context.Context, entryID uuid.UUI
 		return fmt.Errorf("guestDataRepo.SetGuestbookHidden: запись не найдена")
 	}
 	return nil
+}
+
+func guestListScope(db *gorm.DB, column string, ids []uuid.UUID) *gorm.DB {
+	if len(ids) > 0 {
+		return db.Where(column+" = ?", ids[0])
+	}
+	return db
 }

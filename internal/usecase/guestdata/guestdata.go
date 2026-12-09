@@ -112,12 +112,12 @@ func (uc *guestDataUseCase) SubmitRSVP(ctx context.Context, wishlistID uuid.UUID
 	return response, nil
 }
 
-func (uc *guestDataUseCase) MyRSVP(ctx context.Context, blockID string, guestID uuid.UUID) (*entity.RSVPResponse, error) {
+func (uc *guestDataUseCase) MyRSVP(ctx context.Context, blockID string, guestID uuid.UUID, wishlistIDs ...uuid.UUID) (*entity.RSVPResponse, error) {
 	if guestID == uuid.Nil {
 		return nil, nil
 	}
 
-	responses, err := uc.guestRepo.ListRSVP(ctx, blockID)
+	responses, err := uc.guestRepo.ListRSVP(ctx, blockID, wishlistIDs...)
 	if err != nil {
 		return nil, err
 	}
@@ -135,7 +135,7 @@ func (uc *guestDataUseCase) OwnerRSVPSummary(ctx context.Context, userID, wishli
 		return entity.RSVPSummary{}, err
 	}
 
-	responses, err := uc.guestRepo.ListRSVP(ctx, blockID)
+	responses, err := uc.guestRepo.ListRSVP(ctx, blockID, wishlistID)
 	if err != nil {
 		return entity.RSVPSummary{}, err
 	}
@@ -189,7 +189,7 @@ func (uc *guestDataUseCase) Vote(ctx context.Context, wishlistID uuid.UUID, bloc
 		known[id] = true
 	}
 	if settings.GuestOptions {
-		guestOptions, err := uc.guestRepo.ListPollOptions(ctx, blockID, guestID, false)
+		guestOptions, err := uc.guestRepo.ListPollOptions(ctx, blockID, guestID, false, wishlistID)
 		if err != nil {
 			return entity.PollResults{}, err
 		}
@@ -206,7 +206,7 @@ func (uc *guestDataUseCase) Vote(ctx context.Context, wishlistID uuid.UUID, bloc
 	if err := uc.guestRepo.ReplacePollChoices(ctx, wishlistID, blockID, guestID, choices); err != nil {
 		return entity.PollResults{}, err
 	}
-	return uc.pollResults(ctx, blockID, guestID, settings, false)
+	return uc.pollResults(ctx, wishlistID, blockID, guestID, settings, false)
 }
 
 func (uc *guestDataUseCase) PollResults(ctx context.Context, wishlistID uuid.UUID, blockID string, guestID, viewerID uuid.UUID) (entity.PollResults, error) {
@@ -215,18 +215,18 @@ func (uc *guestDataUseCase) PollResults(ctx context.Context, wishlistID uuid.UUI
 		return entity.PollResults{}, err
 	}
 	isOwner := viewerID != uuid.Nil && viewerID == w.UserID
-	return uc.pollResults(ctx, blockID, guestID, parsePollSettings(block.Data), isOwner)
+	return uc.pollResults(ctx, wishlistID, blockID, guestID, parsePollSettings(block.Data), isOwner)
 }
 
 // pollResults собирает итоги с учётом того, кому их можно показать. Скрытые
 // результаты не уходят в ответ вовсе: спрятать их на фронте бесполезно, они
 // видны в сети.
-func (uc *guestDataUseCase) pollResults(ctx context.Context, blockID string, guestID uuid.UUID, settings pollSettings, isOwner bool) (entity.PollResults, error) {
-	counts, mine, err := uc.guestRepo.CountPollChoices(ctx, blockID, guestID)
+func (uc *guestDataUseCase) pollResults(ctx context.Context, wishlistID uuid.UUID, blockID string, guestID uuid.UUID, settings pollSettings, isOwner bool) (entity.PollResults, error) {
+	counts, mine, err := uc.guestRepo.CountPollChoices(ctx, blockID, guestID, wishlistID)
 	if err != nil {
 		return entity.PollResults{}, err
 	}
-	guestOptions, err := uc.guestRepo.ListPollOptions(ctx, blockID, guestID, isOwner)
+	guestOptions, err := uc.guestRepo.ListPollOptions(ctx, blockID, guestID, isOwner, wishlistID)
 	if err != nil {
 		return entity.PollResults{}, err
 	}
@@ -292,7 +292,7 @@ func (uc *guestDataUseCase) AddPollOption(ctx context.Context, wishlistID uuid.U
 	if err := uc.guestRepo.CreatePollOption(ctx, option); err != nil {
 		return entity.PollResults{}, err
 	}
-	return uc.pollResults(ctx, blockID, guestID, settings, false)
+	return uc.pollResults(ctx, wishlistID, blockID, guestID, settings, false)
 }
 
 func (uc *guestDataUseCase) OwnerSetPollOptionHidden(ctx context.Context, userID, optionID uuid.UUID, hidden bool) error {
@@ -331,7 +331,7 @@ func (uc *guestDataUseCase) RSVPGuests(ctx context.Context, wishlistID uuid.UUID
 		return entity.RSVPGuests{}, usecase.ErrForbidden
 	}
 
-	responses, err := uc.guestRepo.ListRSVP(ctx, blockID)
+	responses, err := uc.guestRepo.ListRSVP(ctx, blockID, wishlistID)
 	if err != nil {
 		return entity.RSVPGuests{}, err
 	}
@@ -374,11 +374,11 @@ func (uc *guestDataUseCase) SuggestTrack(ctx context.Context, wishlistID uuid.UU
 	if _, err := uc.guestRepo.CreateTrack(ctx, wishlistID, blockID, guestID, title); err != nil {
 		return nil, err
 	}
-	return uc.guestRepo.ListTracks(ctx, blockID, guestID)
+	return uc.guestRepo.ListTracks(ctx, blockID, guestID, wishlistID)
 }
 
-func (uc *guestDataUseCase) Tracks(ctx context.Context, blockID string, guestID uuid.UUID) ([]entity.PlaylistTrack, error) {
-	return uc.guestRepo.ListTracks(ctx, blockID, guestID)
+func (uc *guestDataUseCase) Tracks(ctx context.Context, blockID string, guestID uuid.UUID, wishlistIDs ...uuid.UUID) ([]entity.PlaylistTrack, error) {
+	return uc.guestRepo.ListTracks(ctx, blockID, guestID, wishlistIDs...)
 }
 
 func (uc *guestDataUseCase) ToggleTrackVote(ctx context.Context, trackID, guestID uuid.UUID) ([]entity.PlaylistTrack, error) {
@@ -386,14 +386,17 @@ func (uc *guestDataUseCase) ToggleTrackVote(ctx context.Context, trackID, guestI
 		return nil, err
 	}
 
-	_, blockID, err := uc.guestRepo.TrackBlockID(ctx, trackID)
+	wishlistID, blockID, err := uc.guestRepo.TrackBlockID(ctx, trackID)
 	if err != nil {
 		return nil, fmt.Errorf("трек не найден: %w", err)
+	}
+	if _, _, err := uc.findBlock(ctx, wishlistID, blockID, "playlist"); err != nil {
+		return nil, err
 	}
 	if _, err := uc.guestRepo.ToggleTrackVote(ctx, trackID, guestID); err != nil {
 		return nil, err
 	}
-	return uc.guestRepo.ListTracks(ctx, blockID, guestID)
+	return uc.guestRepo.ListTracks(ctx, blockID, guestID, wishlistID)
 }
 
 // Гостевая книга
@@ -436,15 +439,15 @@ func (uc *guestDataUseCase) AddGuestbookEntry(ctx context.Context, wishlistID uu
 	return entry, nil
 }
 
-func (uc *guestDataUseCase) Guestbook(ctx context.Context, blockID string, guestID uuid.UUID) ([]entity.GuestbookEntry, error) {
-	return uc.guestRepo.ListGuestbook(ctx, blockID, guestID, false)
+func (uc *guestDataUseCase) Guestbook(ctx context.Context, blockID string, guestID uuid.UUID, wishlistIDs ...uuid.UUID) ([]entity.GuestbookEntry, error) {
+	return uc.guestRepo.ListGuestbook(ctx, blockID, guestID, false, wishlistIDs...)
 }
 
 func (uc *guestDataUseCase) OwnerGuestbook(ctx context.Context, userID, wishlistID uuid.UUID, blockID string) ([]entity.GuestbookEntry, error) {
 	if err := uc.assertOwner(ctx, userID, wishlistID); err != nil {
 		return nil, err
 	}
-	return uc.guestRepo.ListGuestbook(ctx, blockID, uuid.Nil, true)
+	return uc.guestRepo.ListGuestbook(ctx, blockID, uuid.Nil, true, wishlistID)
 }
 
 func (uc *guestDataUseCase) OwnerSetGuestbookHidden(ctx context.Context, userID, entryID uuid.UUID, hidden bool) error {

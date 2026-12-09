@@ -43,6 +43,7 @@ type WishlistRepo interface {
 }
 
 type PresentRepo interface {
+	SetGroupParticipation(ctx context.Context, id, guestID uuid.UUID, joining bool) error
 	Create(ctx context.Context, present entity.Present) error
 	GetByID(ctx context.Context, id uuid.UUID) (entity.Present, error)
 	GetAllByWishlistID(ctx context.Context, wishlistID uuid.UUID) ([]entity.Present, error)
@@ -66,27 +67,27 @@ type PresentRepo interface {
 // (привязка к блоку, дедупликация по гостю) и общий вызывающий.
 type GuestDataRepo interface {
 	UpsertRSVP(ctx context.Context, response entity.RSVPResponse) error
-	ListRSVP(ctx context.Context, blockID string) ([]entity.RSVPResponse, error)
+	ListRSVP(ctx context.Context, blockID string, wishlistIDs ...uuid.UUID) ([]entity.RSVPResponse, error)
 
 	// ReplacePollChoices заменяет выбор гостя целиком: переголосование не
 	// копит старые голоса.
 	ReplacePollChoices(ctx context.Context, wishlistID uuid.UUID, blockID string, guestID uuid.UUID, optionIDs []string) error
-	CountPollChoices(ctx context.Context, blockID string, guestID uuid.UUID) (map[string]int, []string, error)
+	CountPollChoices(ctx context.Context, blockID string, guestID uuid.UUID, wishlistIDs ...uuid.UUID) (map[string]int, []string, error)
 	CreatePollOption(ctx context.Context, option entity.PollGuestOption) error
 	CountPollOptionsByGuest(ctx context.Context, blockID string, guestID uuid.UUID) (int64, error)
-	ListPollOptions(ctx context.Context, blockID string, guestID uuid.UUID, includeHidden bool) ([]entity.PollOption, error)
+	ListPollOptions(ctx context.Context, blockID string, guestID uuid.UUID, includeHidden bool, wishlistIDs ...uuid.UUID) ([]entity.PollOption, error)
 	PollOptionWishlist(ctx context.Context, optionID uuid.UUID) (uuid.UUID, error)
 	SetPollOptionHidden(ctx context.Context, optionID uuid.UUID, hidden bool) error
 
 	CountTracksByGuest(ctx context.Context, blockID string, guestID uuid.UUID) (int64, error)
 	CreateTrack(ctx context.Context, wishlistID uuid.UUID, blockID string, guestID uuid.UUID, title string) (uuid.UUID, error)
-	ListTracks(ctx context.Context, blockID string, guestID uuid.UUID) ([]entity.PlaylistTrack, error)
+	ListTracks(ctx context.Context, blockID string, guestID uuid.UUID, wishlistIDs ...uuid.UUID) ([]entity.PlaylistTrack, error)
 	TrackBlockID(ctx context.Context, trackID uuid.UUID) (uuid.UUID, string, error)
 	ToggleTrackVote(ctx context.Context, trackID, guestID uuid.UUID) (bool, error)
 
 	CountGuestbookByGuest(ctx context.Context, blockID string, guestID uuid.UUID) (int64, error)
 	CreateGuestbookEntry(ctx context.Context, entry entity.GuestbookEntry, wishlistID uuid.UUID, blockID string, guestID uuid.UUID) error
-	ListGuestbook(ctx context.Context, blockID string, guestID uuid.UUID, includeHidden bool) ([]entity.GuestbookEntry, error)
+	ListGuestbook(ctx context.Context, blockID string, guestID uuid.UUID, includeHidden bool, wishlistIDs ...uuid.UUID) ([]entity.GuestbookEntry, error)
 	GuestbookEntryWishlist(ctx context.Context, entryID uuid.UUID) (uuid.UUID, error)
 	SetGuestbookHidden(ctx context.Context, entryID uuid.UUID, hidden bool) error
 }

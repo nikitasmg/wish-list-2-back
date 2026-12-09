@@ -877,3 +877,29 @@ func TestCreateFromSystemTemplate_AgeOutOfRange(t *testing.T) {
 	_, err := uc.CreateFromSystemTemplate(context.Background(), uuid.New(), usecase.CreateFromSystemTemplateInput{TemplateID: "boy", Age: 151})
 	require.Error(t, err)
 }
+
+func TestGetByID_OnlyOwnerSeesPrivateBlocks(t *testing.T) {
+	for _, viewer := range []uuid.UUID{uuid.Nil, uuid.New(), owner} {
+		t.Run(viewer.String(), func(t *testing.T) {
+			wr := &mockrepo.MockWishlistRepo{}
+			id := uuid.New()
+			later := time.Now().Add(time.Hour)
+			blocks := []entity.Block{
+				{ID: "public", Type: "text", Data: json.RawMessage(`{"text":"public"}`)},
+				{ID: "hidden", Type: "text", Hidden: true, Data: json.RawMessage(`{"text":"PRIVATE"}`)},
+				{ID: "secret", Type: "text", SecretMode: "timer", RevealAt: &later, Data: json.RawMessage(`{"text":"SURPRISE"}`)},
+			}
+			wr.On("GetByID", mock.Anything, id).Return(entity.Wishlist{ID: id, UserID: owner, Blocks: blocks}, nil)
+			got, err := newWishlistUC(wr, &mockminio.MockFileStorage{}).GetByID(context.Background(), id, viewer)
+			require.NoError(t, err)
+			raw, _ := json.Marshal(got)
+			if viewer == owner {
+				assert.Contains(t, string(raw), "PRIVATE")
+				assert.Contains(t, string(raw), "SURPRISE")
+			} else {
+				assert.NotContains(t, string(raw), "PRIVATE")
+				assert.NotContains(t, string(raw), "SURPRISE")
+			}
+		})
+	}
+}

@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type presentRepo struct {
@@ -51,7 +52,7 @@ func (r *presentRepo) GetAllByWishlistID(ctx context.Context, wishlistID uuid.UU
 
 func (r *presentRepo) Update(ctx context.Context, present entity.Present) error {
 	m := toPresentModel(present)
-	if err := r.db.WithContext(ctx).Save(&m).Error; err != nil {
+	if err := r.db.WithContext(ctx).Omit("Reserved", "ReservedByGuest", "ReservedByName", "ParticipantsCount", "Gifted", "CreatedAt").Save(&m).Error; err != nil {
 		return fmt.Errorf("presentRepo.Update: %w", err)
 	}
 	return nil
@@ -138,4 +139,42 @@ func (r *presentRepo) CountByWishlistID(ctx context.Context, wishlistID uuid.UUI
 	var count int64
 	err := r.db.WithContext(ctx).Model(&PresentModel{}).Where("wishlist_id = ?", wishlistID).Count(&count).Error
 	return count, err
+}
+
+// A guest may join once and may only remove their own participation.
+// Keep legacy anonymous counts: old participants cannot be attributed safely.
+type GroupParticipationModel struct {
+	PresentID uuid.UUID `gorm:"primaryKey"`
+	GuestID   uuid.UUID `gorm:"primaryKey"`
+}
+
+func (r *presentRepo) SetGroupParticipation(ctx context.Context, id, guestID uuid.UUID, joining bool) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var p PresentModel
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&p, "id = ?", id).Error; err != nil {
+			return err
+		}
+		if p.Type != "group" {
+			return fmt.Errorf("подарок не является групповым")
+		}
+		row := GroupParticipationModel{PresentID: id, GuestID: guestID}
+		var result *gorm.DB
+		delta := -1
+		if joining {
+			if p.Gifted {
+				return fmt.Errorf("подарок уже подарен")
+			}
+			result = tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&row)
+			delta = 1
+		} else {
+			result = tx.Where("present_id = ? AND guest_id = ?", id, guestID).Delete(&GroupParticipationModel{})
+		}
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return nil
+		}
+		return tx.Model(&PresentModel{}).Where("id = ?", id).UpdateColumn("participants_count", gorm.Expr("GREATEST(0, participants_count + ?)", delta)).Error
+	})
 }

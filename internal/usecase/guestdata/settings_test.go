@@ -253,3 +253,20 @@ func TestOwnerSetPollOptionHidden_RejectsStranger(t *testing.T) {
 	require.ErrorIs(t, err, usecase.ErrForbidden)
 	gr.AssertNotCalled(t, "SetPollOptionHidden", mock.Anything, mock.Anything, mock.Anything)
 }
+
+func TestPrivateBlocksRejectDirectGuestRequests(t *testing.T) {
+	later := time.Now().Add(time.Hour)
+	for _, secret := range []bool{false, true} {
+		gr, wr, uc := newUC()
+		wid := uuid.New()
+		b := entity.Block{ID: "b1", Type: "rsvp", Hidden: !secret, Data: json.RawMessage(`{}`)}
+		if secret {
+			b.SecretMode = "timer"
+			b.RevealAt = &later
+		}
+		wr.On("GetByID", mock.Anything, wid).Return(entity.Wishlist{ID: wid, UserID: owner, Blocks: []entity.Block{b}}, nil)
+		_, err := uc.SubmitRSVP(context.Background(), wid, "b1", uuid.New(), usecase.RSVPInput{Name: "Guest", Going: true})
+		require.ErrorIs(t, err, usecase.ErrForbidden)
+		gr.AssertNotCalled(t, "UpsertRSVP", mock.Anything, mock.Anything)
+	}
+}

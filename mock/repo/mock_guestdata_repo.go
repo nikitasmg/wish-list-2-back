@@ -18,7 +18,7 @@ func (m *MockGuestDataRepo) UpsertRSVP(ctx context.Context, response entity.RSVP
 	return args.Error(0)
 }
 
-func (m *MockGuestDataRepo) ListRSVP(ctx context.Context, blockID string) ([]entity.RSVPResponse, error) {
+func (m *MockGuestDataRepo) ListRSVP(ctx context.Context, blockID string, wishlistIDs ...uuid.UUID) ([]entity.RSVPResponse, error) {
 	args := m.Called(ctx, blockID)
 	if v, ok := args.Get(0).([]entity.RSVPResponse); ok {
 		return v, args.Error(1)
@@ -30,7 +30,7 @@ func (m *MockGuestDataRepo) ReplacePollChoices(ctx context.Context, wishlistID u
 	return m.Called(ctx, wishlistID, blockID, guestID, optionIDs).Error(0)
 }
 
-func (m *MockGuestDataRepo) CountPollChoices(ctx context.Context, blockID string, guestID uuid.UUID) (map[string]int, []string, error) {
+func (m *MockGuestDataRepo) CountPollChoices(ctx context.Context, blockID string, guestID uuid.UUID, wishlistIDs ...uuid.UUID) (map[string]int, []string, error) {
 	args := m.Called(ctx, blockID, guestID)
 	counts, _ := args.Get(0).(map[string]int)
 	mine, _ := args.Get(1).([]string)
@@ -46,7 +46,7 @@ func (m *MockGuestDataRepo) CountPollOptionsByGuest(ctx context.Context, blockID
 	return args.Get(0).(int64), args.Error(1)
 }
 
-func (m *MockGuestDataRepo) ListPollOptions(ctx context.Context, blockID string, guestID uuid.UUID, includeHidden bool) ([]entity.PollOption, error) {
+func (m *MockGuestDataRepo) ListPollOptions(ctx context.Context, blockID string, guestID uuid.UUID, includeHidden bool, wishlistIDs ...uuid.UUID) ([]entity.PollOption, error) {
 	args := m.Called(ctx, blockID, guestID, includeHidden)
 	opts, _ := args.Get(0).([]entity.PollOption)
 	return opts, args.Error(1)
@@ -73,7 +73,7 @@ func (m *MockGuestDataRepo) CreateTrack(ctx context.Context, wishlistID uuid.UUI
 	return id, args.Error(1)
 }
 
-func (m *MockGuestDataRepo) ListTracks(ctx context.Context, blockID string, guestID uuid.UUID) ([]entity.PlaylistTrack, error) {
+func (m *MockGuestDataRepo) ListTracks(ctx context.Context, blockID string, guestID uuid.UUID, wishlistIDs ...uuid.UUID) ([]entity.PlaylistTrack, error) {
 	args := m.Called(ctx, blockID, guestID)
 	if v, ok := args.Get(0).([]entity.PlaylistTrack); ok {
 		return v, args.Error(1)
@@ -102,7 +102,7 @@ func (m *MockGuestDataRepo) CreateGuestbookEntry(ctx context.Context, entry enti
 	return args.Error(0)
 }
 
-func (m *MockGuestDataRepo) ListGuestbook(ctx context.Context, blockID string, guestID uuid.UUID, includeHidden bool) ([]entity.GuestbookEntry, error) {
+func (m *MockGuestDataRepo) ListGuestbook(ctx context.Context, blockID string, guestID uuid.UUID, includeHidden bool, wishlistIDs ...uuid.UUID) ([]entity.GuestbookEntry, error) {
 	args := m.Called(ctx, blockID, guestID, includeHidden)
 	if v, ok := args.Get(0).([]entity.GuestbookEntry); ok {
 		return v, args.Error(1)

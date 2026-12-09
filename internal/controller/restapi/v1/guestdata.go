@@ -73,13 +73,13 @@ func (h *guestDataHandler) submitRSVP(c *fiber.Ctx) error {
 }
 
 func (h *guestDataHandler) myRSVP(c *fiber.Ctx) error {
-	_, blockID, errResp := h.blockScope(c)
+	wishlistID, blockID, errResp := h.blockScope(c)
 	if errResp != nil {
 		return errResp
 	}
 
 	guestID, _ := middleware.GuestIDFromCtx(c)
-	result, err := h.uc.MyRSVP(c.Context(), blockID, guestID)
+	result, err := h.uc.MyRSVP(c.Context(), blockID, guestID, wishlistID)
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(response.Error(err.Error()))
 	}
@@ -217,13 +217,13 @@ func guestError(c *fiber.Ctx, err error) error {
 // Плейлист
 
 func (h *guestDataHandler) tracks(c *fiber.Ctx) error {
-	_, blockID, errResp := h.blockScope(c)
+	wishlistID, blockID, errResp := h.blockScope(c)
 	if errResp != nil {
 		return errResp
 	}
 
 	guestID, _ := middleware.GuestIDFromCtx(c)
-	tracks, err := h.uc.Tracks(c.Context(), blockID, guestID)
+	tracks, err := h.uc.Tracks(c.Context(), blockID, guestID, wishlistID)
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(response.Error(err.Error()))
 	}
@@ -268,13 +268,13 @@ func (h *guestDataHandler) toggleTrackVote(c *fiber.Ctx) error {
 // Гостевая книга
 
 func (h *guestDataHandler) guestbook(c *fiber.Ctx) error {
-	_, blockID, errResp := h.blockScope(c)
+	wishlistID, blockID, errResp := h.blockScope(c)
 	if errResp != nil {
 		return errResp
 	}
 
 	guestID, _ := middleware.GuestIDFromCtx(c)
-	entries, err := h.uc.Guestbook(c.Context(), blockID, guestID)
+	entries, err := h.uc.Guestbook(c.Context(), blockID, guestID, wishlistID)
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(response.Error(err.Error()))
 	}

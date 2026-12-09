@@ -43,7 +43,8 @@ func (h *wishlistHandler) getOne(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(response.Error("invalid wishlist ID"))
 	}
 
-	wishlist, err := h.uc.GetByID(c.Context(), id)
+	viewerID, _ := getUserID(c)
+	wishlist, err := h.uc.GetByID(c.Context(), id, viewerID)
 	if err != nil {
 		return c.Status(fiber.StatusNotFound).JSON(response.Error(err.Error()))
 	}

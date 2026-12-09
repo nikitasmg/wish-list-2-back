@@ -185,7 +185,9 @@ func TestVote_BodyFormats(t *testing.T) {
 	for _, tc := range cases {
 		gm := &MockGuestDataUC{}
 		app := fiber.New()
-		v1.NewRouter(app, testSecret, "", false, &MockUserUC{}, &MockWishlistUC{}, &MockPresentUC{}, &MockUploadUC{}, gm, &MockTemplateUC{})
+		wm := &MockWishlistUC{}
+		wm.On("GetByID", mock.Anything, mock.Anything, mock.Anything).Return(entity.Wishlist{Blocks: []entity.Block{{ID: "b1", Type: "poll"}}}, nil)
+		v1.NewRouter(app, testSecret, "", false, &MockUserUC{}, wm, &MockPresentUC{}, &MockUploadUC{}, gm, &MockTemplateUC{})
 		wid := uuid.New()
 		gm.On("Vote", mock.Anything, wid, "b1", mock.AnythingOfType("uuid.UUID"), tc.want).Return(entity.PollResults{}, nil)
 
@@ -201,7 +203,9 @@ func TestVote_BodyFormats(t *testing.T) {
 func TestVote_ClosedIsConflict(t *testing.T) {
 	gm := &MockGuestDataUC{}
 	app := fiber.New()
-	v1.NewRouter(app, testSecret, "", false, &MockUserUC{}, &MockWishlistUC{}, &MockPresentUC{}, &MockUploadUC{}, gm, &MockTemplateUC{})
+	wm := &MockWishlistUC{}
+	wm.On("GetByID", mock.Anything, mock.Anything, mock.Anything).Return(entity.Wishlist{Blocks: []entity.Block{{ID: "b1", Type: "poll"}}}, nil)
+	v1.NewRouter(app, testSecret, "", false, &MockUserUC{}, wm, &MockPresentUC{}, &MockUploadUC{}, gm, &MockTemplateUC{})
 	wid := uuid.New()
 	gm.On("Vote", mock.Anything, wid, "b1", mock.Anything, mock.Anything).Return(entity.PollResults{}, usecase.ErrClosed)
 

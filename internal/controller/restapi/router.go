@@ -27,7 +27,13 @@ func NewRouter(
 	templateUC usecase.TemplateUseCase,
 	santaUC usecase.SantaUseCase,
 ) {
-	app.Use(logger.New())
+	// Do not log URLs/query strings: personal invitation links may contain secrets.
+	app.Use(logger.New(logger.Config{Format: "${time} ${method} ${status} ${latency}\n"}))
+	app.Use(func(c *fiber.Ctx) error {
+		c.Set("Cache-Control", "private, no-store")
+		c.Set("Referrer-Policy", "no-referrer")
+		return c.Next()
+	})
 	app.Use(compress.New())
 	app.Use(cors.New(cors.Config{
 		AllowOrigins: cfg.App.CORSOrigin,

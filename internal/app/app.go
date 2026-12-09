@@ -41,6 +41,7 @@ func Run(cfg *config.Config) {
 		&persistent.UserModel{},
 		&persistent.WishlistModel{},
 		&persistent.PresentModel{},
+		&persistent.GroupParticipationModel{},
 		&persistent.WishlistViewModel{},
 		&persistent.RSVPResponseModel{},
 		&persistent.PollVoteModel{},

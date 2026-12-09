@@ -155,7 +155,7 @@ func TestJoin_Success(t *testing.T) {
 	app := setupPresentApp(pm)
 
 	pid := uuid.New()
-	pm.On("Join", mock.Anything, pid).Return(nil)
+	pm.On("Join", mock.Anything, pid, mock.Anything).Return(nil)
 
 	req := httptest.NewRequest(http.MethodPut, "/api/v1/presents/"+pid.String()+"/join", nil)
 	resp, err := app.Test(req)

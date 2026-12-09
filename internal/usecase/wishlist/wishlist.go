@@ -314,8 +314,15 @@ func (uc *wishlistUseCase) CreateFromSystemTemplate(ctx context.Context, userID 
 	return w, nil
 }
 
-func (uc *wishlistUseCase) GetByID(ctx context.Context, id uuid.UUID) (entity.Wishlist, error) {
-	return uc.wishlistRepo.GetByID(ctx, id)
+func (uc *wishlistUseCase) GetByID(ctx context.Context, id, viewerID uuid.UUID) (entity.Wishlist, error) {
+	w, err := uc.wishlistRepo.GetByID(ctx, id)
+	if err != nil {
+		return entity.Wishlist{}, err
+	}
+	if viewerID == uuid.Nil || viewerID != w.UserID {
+		w.Blocks = sanitizeBlocksForGuest(w.Blocks, time.Now())
+	}
+	return w, nil
 }
 
 func (uc *wishlistUseCase) GetByShortID(ctx context.Context, shortID string, guestID uuid.UUID) (entity.Wishlist, error) {

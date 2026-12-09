@@ -64,3 +64,7 @@ func (m *MockPresentRepo) CountByWishlistID(ctx context.Context, wishlistID uuid
 	args := m.Called(ctx, wishlistID)
 	return args.Get(0).(int64), args.Error(1)
 }
+
+func (m *MockPresentRepo) SetGroupParticipation(ctx context.Context, id, guestID uuid.UUID, joining bool) error {
+	return m.Called(ctx, id, guestID, joining).Error(0)
+}

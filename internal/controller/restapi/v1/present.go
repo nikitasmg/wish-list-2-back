@@ -247,7 +247,11 @@ func (h *presentHandler) join(c *fiber.Ctx) error {
 	if err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(response.Error("invalid present ID"))
 	}
-	if err := h.uc.Join(c.Context(), id); err != nil {
+	guestID, ok := middleware.GuestIDFromCtx(c)
+	if !ok {
+		return c.SendStatus(fiber.StatusForbidden)
+	}
+	if err := h.uc.Join(c.Context(), id, guestID); err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(response.Error(err.Error()))
 	}
 	return c.JSON(response.Data(true))
@@ -258,7 +262,11 @@ func (h *presentHandler) leave(c *fiber.Ctx) error {
 	if err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(response.Error("invalid present ID"))
 	}
-	if err := h.uc.Leave(c.Context(), id); err != nil {
+	guestID, ok := middleware.GuestIDFromCtx(c)
+	if !ok {
+		return c.SendStatus(fiber.StatusForbidden)
+	}
+	if err := h.uc.Leave(c.Context(), id, guestID); err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(response.Error(err.Error()))
 	}
 	return c.JSON(response.Data(true))

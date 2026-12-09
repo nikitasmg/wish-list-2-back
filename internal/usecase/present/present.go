@@ -174,6 +174,9 @@ func (uc *presentUseCase) GetAllByWishlist(ctx context.Context, wishlistID, view
 	if err != nil {
 		return nil, fmt.Errorf("wishlist not found: %w", err)
 	}
+	if w.UserID != viewerID && !guestPresentsVisible(w) {
+		return nil, usecase.ErrForbidden
+	}
 	if !w.Settings.ShowGiftAvailability || w.UserID == viewerID {
 		for i := range presents {
 			presents[i].ReservedByName = ""
@@ -255,6 +258,13 @@ func (uc *presentUseCase) Delete(ctx context.Context, userID, wishlistID, id uui
 	if err := uc.assertOwner(ctx, userID, wishlistID); err != nil {
 		return err
 	}
+	p, err := uc.presentRepo.GetByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	if p.WishlistID != wishlistID {
+		return usecase.ErrForbidden
+	}
 	if err := uc.presentRepo.Delete(ctx, id); err != nil {
 		return fmt.Errorf("delete present: %w", err)
 	}
@@ -270,6 +280,9 @@ func (uc *presentUseCase) Reserve(ctx context.Context, id, guestID uuid.UUID, na
 		return fmt.Errorf("подпись длиннее %d символов", entity.MaxReserverNameLen)
 	}
 
+	if err := uc.assertGuestPresents(ctx, id); err != nil {
+		return err
+	}
 	reserved, err := uc.presentRepo.Reserve(ctx, id, guestID, name)
 	if err != nil {
 		return fmt.Errorf("reserve present: %w", err)
@@ -329,30 +342,20 @@ func (uc *presentUseCase) SetGifted(ctx context.Context, userID, id uuid.UUID, g
 	return p, nil
 }
 
-func (uc *presentUseCase) Join(ctx context.Context, id uuid.UUID) error {
-	p, err := uc.presentRepo.GetByID(ctx, id)
-	if err != nil {
-		return fmt.Errorf("present not found: %w", err)
+func (uc *presentUseCase) Join(ctx context.Context, id, guestID uuid.UUID) error {
+	if guestID == uuid.Nil {
+		return usecase.ErrForbidden
 	}
-	if p.Type != "group" {
-		return errors.New("подарок не является групповым")
+	if err := uc.assertGuestPresents(ctx, id); err != nil {
+		return err
 	}
-	p.ParticipantsCount++
-	return uc.presentRepo.Update(ctx, p)
+	return uc.presentRepo.SetGroupParticipation(ctx, id, guestID, true)
 }
-
-func (uc *presentUseCase) Leave(ctx context.Context, id uuid.UUID) error {
-	p, err := uc.presentRepo.GetByID(ctx, id)
-	if err != nil {
-		return fmt.Errorf("present not found: %w", err)
+func (uc *presentUseCase) Leave(ctx context.Context, id, guestID uuid.UUID) error {
+	if guestID == uuid.Nil {
+		return usecase.ErrForbidden
 	}
-	if p.Type != "group" {
-		return errors.New("подарок не является групповым")
-	}
-	if p.ParticipantsCount > 0 {
-		p.ParticipantsCount--
-	}
-	return uc.presentRepo.Update(ctx, p)
+	return uc.presentRepo.SetGroupParticipation(ctx, id, guestID, false)
 }
 
 func (uc *presentUseCase) resolveCover(data []byte, name, coverURL string) (string, error) {
@@ -444,4 +447,30 @@ func normalizeType(t string) string {
 	default:
 		return "single"
 	}
+}
+
+func guestPresentsVisible(w entity.Wishlist) bool {
+	if w.BlocksVersion < 2 && len(w.Blocks) == 0 {
+		return true
+	}
+	for _, b := range w.Blocks {
+		if b.Type == "wishlist" && !b.Hidden && !b.IsSecret(time.Now()) {
+			return true
+		}
+	}
+	return false
+}
+func (uc *presentUseCase) assertGuestPresents(ctx context.Context, id uuid.UUID) error {
+	p, err := uc.presentRepo.GetByID(ctx, id)
+	if err != nil {
+		return fmt.Errorf("present not found: %w", err)
+	}
+	w, err := uc.wishlistRepo.GetByID(ctx, p.WishlistID)
+	if err != nil {
+		return err
+	}
+	if !guestPresentsVisible(w) {
+		return usecase.ErrForbidden
+	}
+	return nil
 }

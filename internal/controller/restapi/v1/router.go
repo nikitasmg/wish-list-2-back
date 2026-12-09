@@ -2,6 +2,8 @@ package v1
 
 import (
 	"github.com/gofiber/fiber/v2"
+	"github.com/google/uuid"
+	"time"
 
 	"main/internal/controller/restapi/middleware"
 	"main/internal/usecase"
@@ -49,9 +51,30 @@ func NewRouter(
 	// и чей ответ показать как свой.
 	guest := api.Group("")
 	guest.Use(middleware.GuestIdentity(jwtSecret, cookieDomain, secureCookie))
+	// Bind every block endpoint (including owner summaries) to its actual page.
+	guest.Use("/wishlists/:wishlistId/blocks/:blockId", middleware.JWTOptional(jwtSecret), func(c *fiber.Ctx) error {
+		id, err := uuid.Parse(c.Params("wishlistId"))
+		if err != nil {
+			return c.SendStatus(fiber.StatusBadRequest)
+		}
+		viewer, _ := getUserID(c)
+		w, err := wishlistUC.GetByID(c.Context(), id, viewer)
+		if err != nil {
+			return c.SendStatus(fiber.StatusNotFound)
+		}
+		for _, b := range w.Blocks {
+			if b.ID == c.Params("blockId") {
+				if viewer != w.UserID && (b.Hidden || b.IsSecret(time.Now())) {
+					return c.SendStatus(fiber.StatusForbidden)
+				}
+				return c.Next()
+			}
+		}
+		return c.SendStatus(fiber.StatusForbidden)
+	})
 
 	guest.Get("/wishlists/s/:shortId", wishlistH.getByShortID)
-	guest.Get("/wishlists/:id", wishlistH.getOne)
+	guest.Get("/wishlists/:id", middleware.JWTOptional(jwtSecret), wishlistH.getOne)
 	guest.Get("/wishlists/:wishlistId/presents", middleware.JWTOptional(jwtSecret), presentH.getAll)
 	guest.Put("/presents/:id/reserve", presentH.reserve)
 	guest.Put("/presents/:id/release", presentH.release)

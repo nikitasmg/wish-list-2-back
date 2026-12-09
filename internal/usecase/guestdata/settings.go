@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	"main/internal/entity"
+	"main/internal/usecase"
 )
 
 // Настройки гостевых блоков живут в data блока, а значит в руках владельца и
@@ -65,6 +66,9 @@ func (uc *guestDataUseCase) findBlock(ctx context.Context, wishlistID uuid.UUID,
 	}
 	for _, b := range w.Blocks {
 		if b.ID == blockID {
+			if b.Hidden || b.IsSecret(time.Now()) {
+				return entity.Wishlist{}, entity.Block{}, usecase.ErrForbidden
+			}
 			if b.Type != blockType {
 				return entity.Wishlist{}, entity.Block{}, fmt.Errorf("блок %s — не %s", blockID, blockType)
 			}

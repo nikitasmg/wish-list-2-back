@@ -72,8 +72,8 @@ func (m *MockWishlistUC) CreateConstructor(ctx context.Context, userID uuid.UUID
 	return args.Get(0).(entity.Wishlist), args.Error(1)
 }
 
-func (m *MockWishlistUC) GetByID(ctx context.Context, id uuid.UUID) (entity.Wishlist, error) {
-	args := m.Called(ctx, id)
+func (m *MockWishlistUC) GetByID(ctx context.Context, id, viewerID uuid.UUID) (entity.Wishlist, error) {
+	args := m.Called(ctx, id, viewerID)
 	return args.Get(0).(entity.Wishlist), args.Error(1)
 }
 
@@ -155,13 +155,13 @@ func (m *MockPresentUC) SetGifted(ctx context.Context, userID, id uuid.UUID, gif
 	return args.Get(0).(entity.Present), args.Error(1)
 }
 
-func (m *MockPresentUC) Join(ctx context.Context, id uuid.UUID) error {
-	args := m.Called(ctx, id)
+func (m *MockPresentUC) Join(ctx context.Context, id, guestID uuid.UUID) error {
+	args := m.Called(ctx, id, guestID)
 	return args.Error(0)
 }
 
-func (m *MockPresentUC) Leave(ctx context.Context, id uuid.UUID) error {
-	args := m.Called(ctx, id)
+func (m *MockPresentUC) Leave(ctx context.Context, id, guestID uuid.UUID) error {
+	args := m.Called(ctx, id, guestID)
 	return args.Error(0)
 }
 
@@ -193,7 +193,7 @@ func (m *MockGuestDataUC) SubmitRSVP(ctx context.Context, wishlistID uuid.UUID, 
 	return args.Get(0).(entity.RSVPResponse), args.Error(1)
 }
 
-func (m *MockGuestDataUC) MyRSVP(ctx context.Context, blockID string, guestID uuid.UUID) (*entity.RSVPResponse, error) {
+func (m *MockGuestDataUC) MyRSVP(ctx context.Context, blockID string, guestID uuid.UUID, wishlistIDs ...uuid.UUID) (*entity.RSVPResponse, error) {
 	args := m.Called(ctx, blockID, guestID)
 	v, _ := args.Get(0).(*entity.RSVPResponse)
 	return v, args.Error(1)
@@ -234,7 +234,7 @@ func (m *MockGuestDataUC) SuggestTrack(ctx context.Context, wishlistID uuid.UUID
 	return v, args.Error(1)
 }
 
-func (m *MockGuestDataUC) Tracks(ctx context.Context, blockID string, guestID uuid.UUID) ([]entity.PlaylistTrack, error) {
+func (m *MockGuestDataUC) Tracks(ctx context.Context, blockID string, guestID uuid.UUID, wishlistIDs ...uuid.UUID) ([]entity.PlaylistTrack, error) {
 	args := m.Called(ctx, blockID, guestID)
 	v, _ := args.Get(0).([]entity.PlaylistTrack)
 	return v, args.Error(1)
@@ -251,7 +251,7 @@ func (m *MockGuestDataUC) AddGuestbookEntry(ctx context.Context, wishlistID uuid
 	return args.Get(0).(entity.GuestbookEntry), args.Error(1)
 }
 
-func (m *MockGuestDataUC) Guestbook(ctx context.Context, blockID string, guestID uuid.UUID) ([]entity.GuestbookEntry, error) {
+func (m *MockGuestDataUC) Guestbook(ctx context.Context, blockID string, guestID uuid.UUID, wishlistIDs ...uuid.UUID) ([]entity.GuestbookEntry, error) {
 	args := m.Called(ctx, blockID, guestID)
 	v, _ := args.Get(0).([]entity.GuestbookEntry)
 	return v, args.Error(1)

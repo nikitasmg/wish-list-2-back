@@ -95,6 +95,7 @@ func TestReserve_AlreadyReserved(t *testing.T) {
 	pr.On("Reserve", mock.Anything, id, guest, "").Return(false, nil)
 	pr.On("GetByID", mock.Anything, id).Return(entity.Present{ID: id, Reserved: true}, nil)
 
+	wr.On("GetByID", mock.Anything, mock.Anything).Return(entity.Wishlist{}, nil)
 	err := uc.Reserve(context.Background(), id, guest, "")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "уже был забронирован")
@@ -107,7 +108,6 @@ func TestReserve_NotFound(t *testing.T) {
 	uc := newPresentUC(pr, wr, fs)
 
 	id, guest := uuid.New(), uuid.New()
-	pr.On("Reserve", mock.Anything, id, guest, "").Return(false, nil)
 	pr.On("GetByID", mock.Anything, id).Return(entity.Present{}, errors.New("no rows"))
 
 	err := uc.Reserve(context.Background(), id, guest, "")
@@ -124,10 +124,12 @@ func TestReserve_Success(t *testing.T) {
 	id, guest := uuid.New(), uuid.New()
 	pr.On("Reserve", mock.Anything, id, guest, "").Return(true, nil)
 
+	pr.On("GetByID", mock.Anything, id).Return(entity.Present{ID: id}, nil)
+	wr.On("GetByID", mock.Anything, mock.Anything).Return(entity.Wishlist{}, nil)
 	err := uc.Reserve(context.Background(), id, guest, "")
 	require.NoError(t, err)
 	pr.AssertExpectations(t)
-	pr.AssertNotCalled(t, "GetByID", mock.Anything, id)
+
 }
 
 func TestRelease_Success(t *testing.T) {
@@ -203,6 +205,7 @@ func TestDelete_Success(t *testing.T) {
 	wid := uuid.New()
 	wr.On("GetByID", mock.Anything, wid).Return(entity.Wishlist{ID: wid, UserID: owner}, nil)
 	pr.On("CountByWishlistID", mock.Anything, wid).Return(int64(0), nil).Maybe()
+	pr.On("GetByID", mock.Anything, id).Return(entity.Present{ID: id, WishlistID: wid}, nil)
 	pr.On("Delete", mock.Anything, id).Return(nil)
 	wr.On("DecrementPresentsCount", mock.Anything, wid).Return(nil)
 
@@ -515,46 +518,42 @@ func TestCreate_DefaultTypeSingle(t *testing.T) {
 	assert.Equal(t, "single", p.Type)
 }
 
-func TestJoin_GroupIncrements(t *testing.T) {
+func TestGroupParticipationUsesGuestIdentity(t *testing.T) {
 	pr := &mockrepo.MockPresentRepo{}
 	wr := &mockrepo.MockWishlistRepo{}
-	fs := &mockminio.MockFileStorage{}
-	uc := newPresentUC(pr, wr, fs)
-
-	id := uuid.New()
-	pr.On("GetByID", mock.Anything, id).Return(entity.Present{ID: id, Type: "group", ParticipantsCount: 1}, nil)
-	pr.On("Update", mock.Anything, mock.MatchedBy(func(p entity.Present) bool {
-		return p.ParticipantsCount == 2
-	})).Return(nil)
-
-	require.NoError(t, uc.Join(context.Background(), id))
+	uc := newPresentUC(pr, wr, &mockminio.MockFileStorage{})
+	id, guest := uuid.New(), uuid.New()
+	pr.On("SetGroupParticipation", mock.Anything, id, guest, true).Return(nil)
+	pr.On("SetGroupParticipation", mock.Anything, id, guest, false).Return(nil)
+	pr.On("GetByID", mock.Anything, id).Return(entity.Present{ID: id}, nil)
+	wr.On("GetByID", mock.Anything, mock.Anything).Return(entity.Wishlist{}, nil)
+	require.NoError(t, uc.Join(context.Background(), id, guest))
+	require.NoError(t, uc.Leave(context.Background(), id, guest))
+	require.ErrorIs(t, uc.Join(context.Background(), id, uuid.Nil), usecase.ErrForbidden)
+	require.ErrorIs(t, uc.Leave(context.Background(), id, uuid.Nil), usecase.ErrForbidden)
 	pr.AssertExpectations(t)
 }
 
-func TestJoin_NonGroupErrors(t *testing.T) {
-	pr := &mockrepo.MockPresentRepo{}
-	wr := &mockrepo.MockWishlistRepo{}
-	fs := &mockminio.MockFileStorage{}
-	uc := newPresentUC(pr, wr, fs)
-
-	id := uuid.New()
-	pr.On("GetByID", mock.Anything, id).Return(entity.Present{ID: id, Type: "single"}, nil)
-
-	err := uc.Join(context.Background(), id)
-	require.Error(t, err)
+func TestDelete_RejectsForeignPresentUnderOwnedWishlist(t *testing.T) {
+	pr, wr := &mockrepo.MockPresentRepo{}, &mockrepo.MockWishlistRepo{}
+	uc := newPresentUC(pr, wr, &mockminio.MockFileStorage{})
+	owned, foreign, id := uuid.New(), uuid.New(), uuid.New()
+	wr.On("GetByID", mock.Anything, owned).Return(entity.Wishlist{ID: owned, UserID: owner}, nil)
+	pr.On("GetByID", mock.Anything, id).Return(entity.Present{ID: id, WishlistID: foreign}, nil)
+	require.ErrorIs(t, uc.Delete(context.Background(), owner, owned, id), usecase.ErrForbidden)
+	pr.AssertNotCalled(t, "Delete", mock.Anything, mock.Anything)
 }
 
-func TestLeave_NotBelowZero(t *testing.T) {
-	pr := &mockrepo.MockPresentRepo{}
-	wr := &mockrepo.MockWishlistRepo{}
-	fs := &mockminio.MockFileStorage{}
-	uc := newPresentUC(pr, wr, fs)
-
-	id := uuid.New()
-	pr.On("GetByID", mock.Anything, id).Return(entity.Present{ID: id, Type: "group", ParticipantsCount: 0}, nil)
-	pr.On("Update", mock.Anything, mock.MatchedBy(func(p entity.Present) bool {
-		return p.ParticipantsCount == 0
-	})).Return(nil)
-
-	require.NoError(t, uc.Leave(context.Background(), id))
+func TestHiddenGiftBlockRejectsListAndReservation(t *testing.T) {
+	pr, wr := &mockrepo.MockPresentRepo{}, &mockrepo.MockWishlistRepo{}
+	uc := newPresentUC(pr, wr, &mockminio.MockFileStorage{})
+	wid, id := uuid.New(), uuid.New()
+	wr.On("GetByID", mock.Anything, wid).Return(entity.Wishlist{ID: wid, UserID: owner, BlocksVersion: 3, Blocks: []entity.Block{{ID: "gifts", Type: "wishlist", Hidden: true}}}, nil)
+	pr.On("GetByID", mock.Anything, id).Return(entity.Present{ID: id, WishlistID: wid}, nil)
+	pr.On("GetAllByWishlistID", mock.Anything, wid).Return([]entity.Present{{ID: id}}, nil)
+	_, err := uc.GetAllByWishlist(context.Background(), wid, uuid.New())
+	require.ErrorIs(t, err, usecase.ErrForbidden)
+	require.ErrorIs(t, uc.Reserve(context.Background(), id, uuid.New(), ""), usecase.ErrForbidden)
+	require.ErrorIs(t, uc.Join(context.Background(), id, uuid.New()), usecase.ErrForbidden)
+	pr.AssertNotCalled(t, "Reserve", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 }
