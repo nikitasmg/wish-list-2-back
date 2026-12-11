@@ -7,6 +7,8 @@ import (
 )
 
 type Present struct {
+	// PoolConfigured is the owner-selected gift mode, never evidence of participation.
+	PoolConfigured    bool      `json:"poolConfigured,omitempty"`
 	ID                uuid.UUID `json:"id"`
 	Title             string    `json:"title"`
 	Description       string    `json:"description"`

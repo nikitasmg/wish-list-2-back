@@ -22,9 +22,10 @@ import (
 
 func setupTemplateApp(tm *MockTemplateUC) *fiber.App {
 	app := fiber.New()
+	app.Use(testSessionCookie)
 	v1.NewRouter(app, testSecret, "", false,
 		&MockUserUC{}, &MockWishlistUC{}, &MockPresentUC{}, &MockUploadUC{}, &MockGuestDataUC{},
-		tm,
+		tm, testSessionAuth{},
 	)
 	return app
 }
@@ -99,8 +100,8 @@ func TestCreateTemplate_Unauthorized(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	// gofiber/jwt middleware returns 400 when Authorization header is absent
-	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
+	// Missing authentication is always 401.
+	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 }
 
 func TestDeleteTemplate_Forbidden(t *testing.T) {

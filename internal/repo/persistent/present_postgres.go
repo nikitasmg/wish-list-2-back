@@ -52,7 +52,7 @@ func (r *presentRepo) GetAllByWishlistID(ctx context.Context, wishlistID uuid.UU
 
 func (r *presentRepo) Update(ctx context.Context, present entity.Present) error {
 	m := toPresentModel(present)
-	if err := r.db.WithContext(ctx).Omit("Reserved", "ReservedByGuest", "ReservedByName", "ParticipantsCount", "Gifted", "CreatedAt").Save(&m).Error; err != nil {
+	if err := r.db.WithContext(ctx).Omit("PoolConfigured", "Reserved", "ReservedByGuest", "ReservedByName", "ParticipantsCount", "Gifted", "CreatedAt").Save(&m).Error; err != nil {
 		return fmt.Errorf("presentRepo.Update: %w", err)
 	}
 	return nil
@@ -71,7 +71,7 @@ func (r *presentRepo) Delete(ctx context.Context, id uuid.UUID) error {
 func (r *presentRepo) Reserve(ctx context.Context, id, guestID uuid.UUID, name string) (bool, error) {
 	guest := guestID.String()
 	result := r.db.WithContext(ctx).Model(&PresentModel{}).
-		Where("id = ? AND reserved = ? AND gifted = ?", id, false, false).
+		Where("id = ? AND reserved = ? AND gifted = ? AND pool_configured = false", id, false, false).
 		Updates(map[string]interface{}{
 			"reserved":          true,
 			"reserved_by_guest": &guest,

@@ -21,10 +21,11 @@ import (
 
 func setupWishlistApp(wishlistMock usecase.WishlistUseCase) *fiber.App {
 	app := fiber.New()
+	app.Use(testSessionCookie)
 	userMock := &MockUserUC{}
 	presentMock := &MockPresentUC{}
 	uploadMock := &MockUploadUC{}
-	v1.NewRouter(app, testSecret, "", false, userMock, wishlistMock, presentMock, uploadMock, &MockGuestDataUC{}, &MockTemplateUC{})
+	v1.NewRouter(app, testSecret, "", false, userMock, wishlistMock, presentMock, uploadMock, &MockGuestDataUC{}, &MockTemplateUC{}, testSessionAuth{})
 	return app
 }
 
@@ -187,7 +188,8 @@ func TestVote_BodyFormats(t *testing.T) {
 		app := fiber.New()
 		wm := &MockWishlistUC{}
 		wm.On("GetByID", mock.Anything, mock.Anything, mock.Anything).Return(entity.Wishlist{Blocks: []entity.Block{{ID: "b1", Type: "poll"}}}, nil)
-		v1.NewRouter(app, testSecret, "", false, &MockUserUC{}, wm, &MockPresentUC{}, &MockUploadUC{}, gm, &MockTemplateUC{})
+		app.Use(testSessionCookie)
+		v1.NewRouter(app, testSecret, "", false, &MockUserUC{}, wm, &MockPresentUC{}, &MockUploadUC{}, gm, &MockTemplateUC{}, testSessionAuth{})
 		wid := uuid.New()
 		gm.On("Vote", mock.Anything, wid, "b1", mock.AnythingOfType("uuid.UUID"), tc.want).Return(entity.PollResults{}, nil)
 
@@ -205,7 +207,8 @@ func TestVote_ClosedIsConflict(t *testing.T) {
 	app := fiber.New()
 	wm := &MockWishlistUC{}
 	wm.On("GetByID", mock.Anything, mock.Anything, mock.Anything).Return(entity.Wishlist{Blocks: []entity.Block{{ID: "b1", Type: "poll"}}}, nil)
-	v1.NewRouter(app, testSecret, "", false, &MockUserUC{}, wm, &MockPresentUC{}, &MockUploadUC{}, gm, &MockTemplateUC{})
+	app.Use(testSessionCookie)
+	v1.NewRouter(app, testSecret, "", false, &MockUserUC{}, wm, &MockPresentUC{}, &MockUploadUC{}, gm, &MockTemplateUC{}, testSessionAuth{})
 	wid := uuid.New()
 	gm.On("Vote", mock.Anything, wid, "b1", mock.Anything, mock.Anything).Return(entity.PollResults{}, usecase.ErrClosed)
 
@@ -214,4 +217,40 @@ func TestVote_ClosedIsConflict(t *testing.T) {
 	resp, err := app.Test(req)
 	require.NoError(t, err)
 	assert.Equal(t, fiber.StatusConflict, resp.StatusCode)
+}
+
+// The UUID route is the owner's full document, including private blocks.
+func TestWishlistPrivateReadRequiresOwner(t *testing.T) {
+	owner, stranger, wid := uuid.New(), uuid.New(), uuid.New()
+	for _, tc := range []struct {
+		name   string
+		user   uuid.UUID
+		status int
+	}{{"anonymous", uuid.Nil, 401}, {"foreign", stranger, 403}, {"owner", owner, 200}} {
+		t.Run(tc.name, func(t *testing.T) {
+			wm := &MockWishlistUC{}
+			app := setupWishlistApp(wm)
+			if tc.user != uuid.Nil {
+				wm.On("GetByID", mock.Anything, wid, mock.Anything).Return(entity.Wishlist{ID: wid, UserID: owner, Title: "Owner document", Blocks: []entity.Block{{ID: "private", Type: "text", Hidden: true, Data: json.RawMessage(`{"html":"owner-only-content"}`)}}}, nil).Once()
+			}
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/wishlists/"+wid.String(), nil)
+			if tc.user != uuid.Nil {
+				req.Header.Set("Authorization", "Bearer "+makeTestToken(tc.user))
+			}
+			res, err := app.Test(req)
+			require.NoError(t, err)
+			defer res.Body.Close()
+			require.Equal(t, tc.status, res.StatusCode)
+			var result map[string]interface{}
+			require.NoError(t, json.NewDecoder(res.Body).Decode(&result))
+			if tc.status != 200 {
+				require.Nil(t, result["data"])
+				require.NotContains(t, result, "blocks")
+			} else {
+				require.Contains(t, res.Header.Get("Cache-Control"), "no-store")
+				require.NotNil(t, result["data"])
+			}
+			wm.AssertExpectations(t)
+		})
+	}
 }

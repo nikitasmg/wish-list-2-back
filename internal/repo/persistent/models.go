@@ -62,6 +62,7 @@ func (WishlistViewModel) TableName() string { return "wishlist_views" }
 
 // PresentModel — GORM-модель для таблицы "presents"
 type PresentModel struct {
+	PoolConfigured    bool      `gorm:"not null;default:false"`
 	ID                uuid.UUID `gorm:"primaryKey"`
 	Title             string    `gorm:"not null"`
 	Description       string

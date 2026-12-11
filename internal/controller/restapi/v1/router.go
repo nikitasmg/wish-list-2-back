@@ -20,6 +20,7 @@ func NewRouter(
 	uploadUC usecase.UploadUseCase,
 	guestDataUC usecase.GuestDataUseCase,
 	templateUC usecase.TemplateUseCase,
+	sessionAuth middleware.SessionAuthenticator,
 ) {
 	api := router.Group("/api/v1")
 
@@ -32,19 +33,9 @@ func NewRouter(
 	systemH := newSystemTemplateHandler()
 	api.Get("/system-templates", systemH.getAll)
 	api.Get("/system-templates/:id", systemH.getOne)
-	api.Get("/templates", middleware.JWTOptional(jwtSecret), templateH.getPublic)
+	api.Get("/templates", middleware.SessionOptional(sessionAuth), templateH.getPublic)
 
-	// Auth (public)
-	auth := api.Group("/auth")
-	auth.Post("/register", userH.register)
-	auth.Post("/login", userH.login)
-	auth.Post("/telegram", userH.authTelegram)
-
-	// Auth (protected)
-	authProtected := api.Group("/auth")
-	authProtected.Use(middleware.JWTProtected(jwtSecret))
-	authProtected.Get("/me", userH.me)
-	authProtected.Post("/logout", userH.logout)
+	api.Get("/auth/me", middleware.SessionRequired(sessionAuth), userH.me)
 
 	// Wishlists (public) — статичные маршруты ПЕРЕД параметрическими.
 	// Группа опознаёт гостя по куке: от этого зависит, чью бронь можно снять
@@ -52,7 +43,7 @@ func NewRouter(
 	guest := api.Group("")
 	guest.Use(middleware.GuestIdentity(jwtSecret, cookieDomain, secureCookie))
 	// Bind every block endpoint (including owner summaries) to its actual page.
-	guest.Use("/wishlists/:wishlistId/blocks/:blockId", middleware.JWTOptional(jwtSecret), func(c *fiber.Ctx) error {
+	guest.Use("/wishlists/:wishlistId/blocks/:blockId", middleware.SessionOptional(sessionAuth), func(c *fiber.Ctx) error {
 		id, err := uuid.Parse(c.Params("wishlistId"))
 		if err != nil {
 			return c.SendStatus(fiber.StatusBadRequest)
@@ -74,8 +65,7 @@ func NewRouter(
 	})
 
 	guest.Get("/wishlists/s/:shortId", wishlistH.getByShortID)
-	guest.Get("/wishlists/:id", middleware.JWTOptional(jwtSecret), wishlistH.getOne)
-	guest.Get("/wishlists/:wishlistId/presents", middleware.JWTOptional(jwtSecret), presentH.getAll)
+	guest.Get("/wishlists/:wishlistId/presents", middleware.SessionOptional(sessionAuth), presentH.getAll)
 	guest.Put("/presents/:id/reserve", presentH.reserve)
 	guest.Put("/presents/:id/release", presentH.release)
 
@@ -85,7 +75,7 @@ func NewRouter(
 	guest.Get("/wishlists/:wishlistId/blocks/:blockId/rsvp", guestH.myRSVP)
 	guest.Post("/wishlists/:wishlistId/blocks/:blockId/rsvp", guestH.submitRSVP)
 	guest.Get("/wishlists/:wishlistId/blocks/:blockId/rsvp/guests", guestH.rsvpGuests)
-	guest.Get("/wishlists/:wishlistId/blocks/:blockId/poll", middleware.JWTOptional(jwtSecret), guestH.pollResults)
+	guest.Get("/wishlists/:wishlistId/blocks/:blockId/poll", middleware.SessionOptional(sessionAuth), guestH.pollResults)
 	guest.Post("/wishlists/:wishlistId/blocks/:blockId/poll", guestH.vote)
 	guest.Post("/wishlists/:wishlistId/blocks/:blockId/poll/options", guestH.addPollOption)
 	guest.Get("/wishlists/:wishlistId/blocks/:blockId/playlist", guestH.tracks)
@@ -93,12 +83,12 @@ func NewRouter(
 	guest.Put("/wishlists/:wishlistId/playlist/:trackId/vote", guestH.toggleTrackVote)
 	guest.Get("/wishlists/:wishlistId/blocks/:blockId/guestbook", guestH.guestbook)
 	guest.Post("/wishlists/:wishlistId/blocks/:blockId/guestbook", guestH.addGuestbookEntry)
-	guest.Put("/presents/:id/join", presentH.join)
-	guest.Put("/presents/:id/leave", presentH.leave)
+	guest.Put("/presents/:id/join", retiredGiftCounter)
+	guest.Put("/presents/:id/leave", retiredGiftCounter)
 
 	// Protected routes
 	protected := api.Group("")
-	protected.Use(middleware.JWTProtected(jwtSecret))
+	protected.Use(middleware.SessionRequired(sessionAuth))
 
 	// User profile
 	protected.Get("/users/me", userH.getProfile)
@@ -109,6 +99,7 @@ func NewRouter(
 	protected.Post("/upload/bulk", uploadH.bulkUpload)
 
 	// Wishlists (protected)
+	protected.Get("/wishlists/:id", wishlistH.getOne)
 	protected.Get("/wishlists", wishlistH.getAll)
 	protected.Post("/wishlists", wishlistH.create)
 	protected.Post("/wishlists/constructor", wishlistH.createConstructor)
@@ -140,4 +131,9 @@ func NewRouter(
 	protected.Post("/wishlists/from-template/:id", templateH.createWishlistFromTemplate)
 	protected.Post("/templates/:id/like", templateH.like)
 	protected.Delete("/templates/:id/like", templateH.unlike)
+}
+
+// Anonymous counters are not account membership and cannot join the new rooms.
+func retiredGiftCounter(c *fiber.Ctx) error {
+	return c.Status(410).JSON(fiber.Map{"error": "Откройте комнату подарка в складчину и войдите в аккаунт"})
 }

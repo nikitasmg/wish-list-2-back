@@ -32,10 +32,10 @@ type santaHandler struct {
 // NewSantaRouter вешает маршруты Тайного Санты. Вызывать ДО NewRouter: там
 // защищённая группа с префиксом "" навешивает JWT на весь /api/v1, и
 // публичные маршруты, зарегистрированные после неё, требовали бы вход.
-func NewSantaRouter(router fiber.Router, jwtSecret, webhookSecret string, uc usecase.SantaUseCase) {
+func NewSantaRouter(router fiber.Router, jwtSecret, webhookSecret string, uc usecase.SantaUseCase, sessionAuth middleware.SessionAuthenticator) {
 	h := &santaHandler{uc: uc}
 	api := router.Group("/api/v1/santa")
-	optional := middleware.JWTOptional(jwtSecret)
+	optional := middleware.SessionOptional(sessionAuth)
 
 	api.Get("/r/:slug", h.invite)
 	api.Post("/r/:slug/join", optional, h.join)
@@ -52,7 +52,7 @@ func NewSantaRouter(router fiber.Router, jwtSecret, webhookSecret string, uc use
 	api.Post("/r/:slug/me/chat", optional, h.sendChat)
 	api.Put("/r/:slug/me/gift", optional, h.giftReady)
 
-	rooms := api.Group("/rooms", middleware.JWTRequired401(jwtSecret))
+	rooms := api.Group("/rooms", middleware.SessionRequired(sessionAuth))
 	rooms.Get("", h.listRooms)
 	rooms.Post("", h.createRoom)
 	rooms.Get("/:id", h.getRoom)

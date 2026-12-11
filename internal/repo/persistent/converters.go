@@ -187,6 +187,7 @@ func toPresentEntity(m PresentModel) entity.Present {
 	}
 
 	return entity.Present{
+		PoolConfigured:    m.PoolConfigured,
 		ID:                m.ID,
 		Title:             m.Title,
 		Description:       m.Description,
@@ -223,6 +224,7 @@ func toPresentModel(p entity.Present) PresentModel {
 	}
 
 	return PresentModel{
+		PoolConfigured:    p.PoolConfigured,
 		ID:                p.ID,
 		Title:             p.Title,
 		Description:       p.Description,

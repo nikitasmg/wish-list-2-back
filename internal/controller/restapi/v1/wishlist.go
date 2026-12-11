@@ -38,15 +38,22 @@ func (h *wishlistHandler) getAll(c *fiber.Ctx) error {
 }
 
 func (h *wishlistHandler) getOne(c *fiber.Ctx) error {
+	c.Set("Cache-Control", "private, no-store")
+	userID, err := getUserID(c)
+	if err != nil {
+		return c.Status(fiber.StatusUnauthorized).JSON(response.Error("требуется вход"))
+	}
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(response.Error("invalid wishlist ID"))
 	}
 
-	viewerID, _ := getUserID(c)
-	wishlist, err := h.uc.GetByID(c.Context(), id, viewerID)
+	wishlist, err := h.uc.GetByID(c.Context(), id, userID)
 	if err != nil {
 		return c.Status(fiber.StatusNotFound).JSON(response.Error(err.Error()))
+	}
+	if wishlist.UserID != userID {
+		return c.Status(fiber.StatusForbidden).JSON(response.Error("редактировать вишлист может только его владелец"))
 	}
 	return c.JSON(response.Data(wishlist))
 }

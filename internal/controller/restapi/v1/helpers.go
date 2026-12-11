@@ -4,33 +4,20 @@ import (
 	"errors"
 
 	"github.com/gofiber/fiber/v2"
-	"github.com/golang-jwt/jwt/v4"
 	"github.com/google/uuid"
+	"main/internal/entity"
 
 	"main/internal/controller/restapi/v1/response"
 	"main/internal/usecase"
 )
 
 func getUserID(c *fiber.Ctx) (uuid.UUID, error) {
-	user, ok := c.Locals("user").(*jwt.Token)
-	if !ok {
-		return uuid.UUID{}, errors.New("could not parse token")
+	user, ok := c.Locals("authUser").(entity.User)
+	if !ok || user.ID == uuid.Nil {
+		return uuid.Nil, errors.New("требуется вход")
 	}
-	claims, ok := user.Claims.(jwt.MapClaims)
-	if !ok {
-		return uuid.UUID{}, errors.New("could not parse claims")
-	}
-	idStr, ok := claims["id"].(string)
-	if !ok {
-		return uuid.UUID{}, errors.New("id not found in claims")
-	}
-	id, err := uuid.Parse(idStr)
-	if err != nil {
-		return uuid.UUID{}, errors.New("invalid UUID format")
-	}
-	return id, nil
+	return user.ID, nil
 }
-
 func stringToBool(s string) bool {
 	return s == "true" || s == "1"
 }

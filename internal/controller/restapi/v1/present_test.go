@@ -21,10 +21,11 @@ import (
 
 func setupPresentApp(presentMock usecase.PresentUseCase) *fiber.App {
 	app := fiber.New()
+	app.Use(testSessionCookie)
 	userMock := &MockUserUC{}
 	wishlistMock := &MockWishlistUC{}
 	uploadMock := &MockUploadUC{}
-	v1.NewRouter(app, testSecret, "", false, userMock, wishlistMock, presentMock, uploadMock, &MockGuestDataUC{}, &MockTemplateUC{})
+	v1.NewRouter(app, testSecret, "", false, userMock, wishlistMock, presentMock, uploadMock, &MockGuestDataUC{}, &MockTemplateUC{}, testSessionAuth{})
 	return app
 }
 
@@ -150,21 +151,21 @@ func TestRelease_ForeignBookingIsForbidden(t *testing.T) {
 	assert.Equal(t, fiber.StatusForbidden, resp.StatusCode)
 }
 
-func TestJoin_Success(t *testing.T) {
+func TestAnonymousGiftCounterRetired(t *testing.T) {
 	pm := &MockPresentUC{}
 	app := setupPresentApp(pm)
 
 	pid := uuid.New()
-	pm.On("Join", mock.Anything, pid, mock.Anything).Return(nil)
 
 	req := httptest.NewRequest(http.MethodPut, "/api/v1/presents/"+pid.String()+"/join", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
+	assert.Equal(t, fiber.StatusGone, resp.StatusCode)
 
 	var result map[string]interface{}
 	json.NewDecoder(resp.Body).Decode(&result)
-	assert.Equal(t, true, result["data"])
+	assert.NotEmpty(t, result["error"])
+	pm.AssertNotCalled(t, "Join", mock.Anything, mock.Anything)
 }
 
 // Бронь с подписью: «Анонимно» перекрывает имя, даже если его успели ввести.
@@ -212,7 +213,7 @@ func TestReservationNames_ProtectedRoute(t *testing.T) {
 		status    int
 	}{
 		{name: "owner", token: true, status: fiber.StatusOK},
-		{name: "anonymous", status: fiber.StatusBadRequest},
+		{name: "anonymous", status: fiber.StatusUnauthorized},
 		{name: "other user", token: true, forbidden: true, status: fiber.StatusForbidden},
 		{name: "bad id", token: true, badID: true, status: fiber.StatusBadRequest},
 	} {

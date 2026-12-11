@@ -28,8 +28,9 @@ func TestSecurityHTTP_PrivateBlocksAndForgedScope(t *testing.T) {
 		{ID: "secret", Type: "poll", RevealAt: &later, SecretMode: "timer", Data: json.RawMessage(`{"text":"SURPRISE-CONTENT"}`)},
 	}}, nil)
 	app := fiber.New()
+	app.Use(testSessionCookie)
 	gm := &MockGuestDataUC{}
-	v1.NewRouter(app, testSecret, "", false, &MockUserUC{}, wishlistUC.New(wr, &mockminio.MockFileStorage{}), &MockPresentUC{}, &MockUploadUC{}, gm, &MockTemplateUC{})
+	v1.NewRouter(app, testSecret, "", false, &MockUserUC{}, wishlistUC.New(wr, &mockminio.MockFileStorage{}), &MockPresentUC{}, &MockUploadUC{}, gm, &MockTemplateUC{}, testSessionAuth{})
 	for _, viewer := range []uuid.UUID{uuid.Nil, stranger, owner} {
 		req := httptest.NewRequest("GET", "/api/v1/wishlists/"+id.String(), nil)
 		if viewer != uuid.Nil {
@@ -37,7 +38,13 @@ func TestSecurityHTTP_PrivateBlocksAndForgedScope(t *testing.T) {
 		}
 		res, err := app.Test(req)
 		require.NoError(t, err)
-		require.Equal(t, 200, res.StatusCode)
+		status := 200
+		if viewer == uuid.Nil {
+			status = 401
+		} else if viewer != owner {
+			status = 403
+		}
+		require.Equal(t, status, res.StatusCode)
 		raw, err := io.ReadAll(res.Body)
 		require.NoError(t, err)
 		res.Body.Close()

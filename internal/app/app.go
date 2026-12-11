@@ -2,10 +2,13 @@ package app
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
 	"log"
+	authUC "main/internal/usecase/auth"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -13,6 +16,7 @@ import (
 
 	"main/config"
 	"main/internal/controller/restapi"
+	v1 "main/internal/controller/restapi/v1"
 	"main/internal/repo/persistent"
 	"main/internal/usecase"
 	guestDataUC "main/internal/usecase/guestdata"
@@ -30,6 +34,9 @@ import (
 )
 
 func Run(cfg *config.Config) {
+	if cfg.App.Env == "production" && !cfg.Auth.MigrationReady {
+		log.Fatal("auth: production transition requires reviewed identity migration and AUTH_V2_MIGRATION_READY=true")
+	}
 	// Database
 	db, err := postgres.New(cfg.DB)
 	if err != nil {
@@ -74,6 +81,17 @@ func Run(cfg *config.Config) {
 		log.Fatalf("backfill santa pending_email: %v", err)
 	}
 
+	if err := persistent.MigrateAuth(db); err != nil {
+		log.Fatal("auth schema migration failed")
+	}
+	if cfg.App.Env == "production" {
+		if err := persistent.CheckAuthMigration(db); err != nil {
+			log.Fatal(err)
+		}
+	}
+	if err := persistent.MigrateGifts(db); err != nil {
+		log.Fatal("gift migration failed")
+	}
 	// S3 object storage
 	fileStorage, err := minioPkg.New(cfg.S3)
 	if err != nil {
@@ -156,6 +174,22 @@ func Run(cfg *config.Config) {
 		santaUC.NewScheduler(santaRepo).Run(notifyCtx, time.Minute)
 	}()
 
+	mailKey, err := base64.StdEncoding.DecodeString(cfg.Auth.MailKey)
+	if err != nil {
+		log.Fatal("AUTH_MAIL_KEY must be base64 encoded")
+	}
+	var authMail usecase.Mailer
+	if cfg.Notify.SMTPHost != "" {
+		authMail, err = mailer.NewSMTP(mailer.Config{Host: cfg.Notify.SMTPHost, Port: cfg.Notify.SMTPPort, User: cfg.Notify.SMTPUser, Password: cfg.Notify.SMTPPassword, From: cfg.Auth.MailFrom})
+		if err != nil {
+			log.Fatal("auth mail configuration invalid")
+		}
+	}
+	authService, err := authUC.New(persistent.NewAuthStore(db), authUC.Config{AppURL: cfg.Auth.AppURL, ReturnOrigins: strings.Split(cfg.App.CORSOrigin, ","), MailKey: mailKey, Mailer: authMail, BotToken: cfg.Auth.BotToken, Absolute: time.Duration(cfg.Auth.SessionDays) * 24 * time.Hour, Idle: time.Duration(cfg.Auth.IdleDays) * 24 * time.Hour})
+	if err != nil {
+		log.Fatal(err)
+	}
+	go authService.RunMailer(notifyCtx)
 	// HTTP server
 	app := fiber.New(fiber.Config{
 		BodyLimit: 15 * 1024 * 1024, // 15MB — headroom for multipart overhead
@@ -166,7 +200,8 @@ func Run(cfg *config.Config) {
 		EnableTrustedProxyCheck: true,
 		TrustedProxies:          []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"},
 	})
-	restapi.NewRouter(app, cfg, userUseCase, wishlistUseCase, presentUseCase, uploadUseCase, guestDataUseCase, templateUseCase, santaUseCase)
+	restapi.NewRouter(app, cfg, userUseCase, wishlistUseCase, presentUseCase, uploadUseCase, guestDataUseCase, templateUseCase, santaUseCase, authService)
+	v1.NewGiftRouter(app, persistent.NewGiftStore(db, authService.QueueGift), authService)
 
 	// Graceful shutdown
 	quit := make(chan os.Signal, 1)

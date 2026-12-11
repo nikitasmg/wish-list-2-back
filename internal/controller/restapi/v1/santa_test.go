@@ -73,7 +73,8 @@ func (m *MockSantaUC) Redraw(ctx context.Context, ownerID, roomID uuid.UUID) err
 
 func newSantaApp(m *MockSantaUC) *fiber.App {
 	app := fiber.New()
-	v1.NewSantaRouter(app, testSecret, "hook-secret", m)
+	app.Use(testSessionCookie)
+	v1.NewSantaRouter(app, testSecret, "hook-secret", m, testSessionAuth{})
 	return app
 }
 
@@ -194,8 +195,9 @@ func TestSantaRoutes_PublicBeforeProtectedGroup(t *testing.T) {
 	m := &MockSantaUC{}
 	m.On("GetInvite", mock.Anything, "AbCd2345").Return(usecase.SantaInvite{Title: "Офис"}, nil)
 	app := fiber.New()
-	v1.NewSantaRouter(app, testSecret, "hook-secret", m)
-	v1.NewRouter(app, testSecret, "", false, &MockUserUC{}, &MockWishlistUC{}, &MockPresentUC{}, &MockUploadUC{}, &MockGuestDataUC{}, &MockTemplateUC{})
+	app.Use(testSessionCookie)
+	v1.NewSantaRouter(app, testSecret, "hook-secret", m, testSessionAuth{})
+	v1.NewRouter(app, testSecret, "", false, &MockUserUC{}, &MockWishlistUC{}, &MockPresentUC{}, &MockUploadUC{}, &MockGuestDataUC{}, &MockTemplateUC{}, testSessionAuth{})
 
 	status, _ := doReq(t, app, httptest.NewRequest(http.MethodGet, "/api/v1/santa/r/AbCd2345", nil))
 
@@ -357,7 +359,8 @@ func TestTelegramWebhook_IgnoresOtherUpdates(t *testing.T) {
 
 func TestTelegramWebhook_DisabledWithoutSecret(t *testing.T) {
 	app := fiber.New()
-	v1.NewSantaRouter(app, testSecret, "", &MockSantaUC{})
+	app.Use(testSessionCookie)
+	v1.NewSantaRouter(app, testSecret, "", &MockSantaUC{}, testSessionAuth{})
 
 	status, _ := doReq(t, app, jsonReq("/api/v1/telegram/webhook", `{}`))
 

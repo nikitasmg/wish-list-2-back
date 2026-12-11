@@ -2,11 +2,14 @@ package v1_test
 
 import (
 	"context"
+	"strings"
+	"sync"
 	"time"
 
-	"github.com/golang-jwt/jwt/v4"
+	"github.com/gofiber/fiber/v2"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/mock"
+	auth "main/internal/usecase/auth"
 
 	"main/internal/entity"
 	"main/internal/usecase"
@@ -14,14 +17,29 @@ import (
 
 const testSecret = "test-jwt-secret"
 
+var testSessionUsers sync.Map
+
 func makeTestToken(userID uuid.UUID) string {
-	claims := jwt.MapClaims{
-		"id":  userID.String(),
-		"exp": time.Now().Add(time.Hour).Unix(),
+	token := uuid.NewString()
+	testSessionUsers.Store(token, userID)
+	return token
+}
+
+type testSessionAuth struct{}
+
+func (testSessionAuth) Authenticate(_ context.Context, token string) (entity.User, entity.AuthSession, error) {
+	id, ok := testSessionUsers.Load(token)
+	if !ok {
+		return entity.User{}, entity.AuthSession{}, auth.ErrCredentials
 	}
-	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
-	signed, _ := token.SignedString([]byte(testSecret))
-	return signed
+	return entity.User{ID: id.(uuid.UUID)}, entity.AuthSession{UserID: ptrTestUUID(id.(uuid.UUID))}, nil
+}
+func ptrTestUUID(id uuid.UUID) *uuid.UUID { return &id }
+func testSessionCookie(c *fiber.Ctx) error {
+	if value := strings.TrimPrefix(c.Get("Authorization"), "Bearer "); value != "" {
+		c.Request().Header.SetCookie("auth_session", value)
+	}
+	return c.Next()
 }
 
 // MockUserUC
