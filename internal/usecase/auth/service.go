@@ -21,13 +21,15 @@ import (
 )
 
 type Config struct {
-	AppURL        string
-	ReturnOrigins []string
-	MailKey       []byte
-	Mailer        usecase.Mailer
-	BotToken      string
-	Absolute      time.Duration
-	Idle          time.Duration
+	LegacyTelegramMigration bool
+	LegacyJWTSecret         string
+	AppURL                  string
+	ReturnOrigins           []string
+	MailKey                 []byte
+	Mailer                  usecase.Mailer
+	BotToken                string
+	Absolute                time.Duration
+	Idle                    time.Duration
 }
 type Service struct {
 	store repo.AuthStore
@@ -62,6 +64,9 @@ type SessionView struct {
 }
 
 func New(store repo.AuthStore, cfg Config) (*Service, error) {
+	if cfg.LegacyTelegramMigration && (cfg.LegacyJWTSecret == "" || cfg.BotToken == "") {
+		return nil, errors.New("legacy Telegram migration requires existing JWT_SECRET and BOT_TOKEN")
+	}
 	u, err := url.Parse(cfg.AppURL)
 	if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 		return nil, errors.New("invalid auth application URL")

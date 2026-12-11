@@ -110,3 +110,19 @@ func TestAuthAuditModeDefaultsOffAndDoesNotGrantMigrationReadiness(t *testing.T)
 		})
 	}
 }
+
+func TestLegacyTelegramMigrationIsOptInAndDoesNotGrantReadiness(t *testing.T) {
+	for _, value := range []string{"", "false", "true"} {
+		t.Run(value, func(t *testing.T) {
+			t.Setenv("AUTH_LEGACY_TELEGRAM_MIGRATION", value)
+			t.Setenv("AUTH_V2_MIGRATION_READY", "false")
+			cfg, err := LoadConfig()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.Auth.LegacyTelegramMigration != (value == "true") || cfg.Auth.MigrationReady {
+				t.Fatal("legacy migration must be opt-in and must not grant readiness")
+			}
+		})
+	}
+}

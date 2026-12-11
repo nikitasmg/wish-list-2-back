@@ -37,6 +37,9 @@ func Run(cfg *config.Config) {
 	if cfg.App.Env == "production" && !cfg.Auth.MigrationReady {
 		log.Fatal("auth: production transition requires reviewed identity migration and AUTH_V2_MIGRATION_READY=true")
 	}
+	if cfg.Auth.LegacyTelegramMigration && (cfg.Auth.JWTSecret == "" || cfg.Auth.BotToken == "") {
+		log.Fatal("auth: verified Telegram migration requires existing JWT_SECRET and BOT_TOKEN")
+	}
 	// Database
 	db, err := postgres.New(cfg.DB)
 	if err != nil {
@@ -85,7 +88,11 @@ func Run(cfg *config.Config) {
 		log.Fatal("auth schema migration failed")
 	}
 	if cfg.App.Env == "production" {
-		if err := persistent.CheckAuthMigration(db); err != nil {
+		check := persistent.CheckAuthMigration
+		if cfg.Auth.LegacyTelegramMigration {
+			check = persistent.CheckAuthMigrationForVerifiedClaims
+		}
+		if err := check(db); err != nil {
 			log.Fatal(err)
 		}
 	}
@@ -185,7 +192,7 @@ func Run(cfg *config.Config) {
 			log.Fatal("auth mail configuration invalid")
 		}
 	}
-	authService, err := authUC.New(persistent.NewAuthStore(db), authUC.Config{AppURL: cfg.Auth.AppURL, ReturnOrigins: strings.Split(cfg.App.CORSOrigin, ","), MailKey: mailKey, Mailer: authMail, BotToken: cfg.Auth.BotToken, Absolute: time.Duration(cfg.Auth.SessionDays) * 24 * time.Hour, Idle: time.Duration(cfg.Auth.IdleDays) * 24 * time.Hour})
+	authService, err := authUC.New(persistent.NewAuthStore(db), authUC.Config{LegacyTelegramMigration: cfg.Auth.LegacyTelegramMigration, LegacyJWTSecret: cfg.Auth.JWTSecret, AppURL: cfg.Auth.AppURL, ReturnOrigins: strings.Split(cfg.App.CORSOrigin, ","), MailKey: mailKey, Mailer: authMail, BotToken: cfg.Auth.BotToken, Absolute: time.Duration(cfg.Auth.SessionDays) * 24 * time.Hour, Idle: time.Duration(cfg.Auth.IdleDays) * 24 * time.Hour})
 	if err != nil {
 		log.Fatal(err)
 	}

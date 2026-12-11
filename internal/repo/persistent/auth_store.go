@@ -218,3 +218,7 @@ func (s *AuthStore) MigrationDecision(id uuid.UUID) (entity.AuthMigrationDecisio
 	err := s.query().First(&v, "user_id = ?", id).Error
 	return v, authErr(err)
 }
+
+func (s *AuthStore) RecordMigrationDecision(v entity.AuthMigrationDecision) error {
+	return authErr(s.db.Create(&v).Error)
+}

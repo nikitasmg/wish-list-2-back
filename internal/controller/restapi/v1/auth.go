@@ -47,6 +47,8 @@ type authBody struct {
 func authError(c *fiber.Ctx, err error) error {
 	status, code, message := 503, "unavailable", "сервис временно недоступен"
 	switch {
+	case errors.Is(err, authUC.ErrLegacyMigrationProof):
+		status, code, message = 409, "legacy_migration_proof", authUC.ErrLegacyMigrationProof.Error()
 	case errors.Is(err, authUC.ErrCredentials):
 		status, code, message = 401, "credentials", authUC.ErrCredentials.Error()
 	case errors.Is(err, authUC.ErrPasswordPolicy):
@@ -249,7 +251,7 @@ func NewAuthRouter(router fiber.Router, service *authUC.Service, domain string, 
 		if e != nil {
 			return authError(c, e)
 		}
-		r, e := service.Telegram(c.Context(), authContext(c), b.State, usecase.TelegramAuthInput{ID: b.ID, FirstName: b.FirstName, LastName: b.LastName, PhotoURL: b.PhotoURL, Username: b.Username, AuthDate: b.AuthDate, Hash: b.Hash}, c.Get("User-Agent"))
+		r, e := service.Telegram(c.Context(), authContext(c), b.State, usecase.TelegramAuthInput{ID: b.ID, FirstName: b.FirstName, LastName: b.LastName, PhotoURL: b.PhotoURL, Username: b.Username, AuthDate: b.AuthDate, Hash: b.Hash}, c.Get("User-Agent"), c.Cookies("token"))
 		if e != nil {
 			return authError(c, e)
 		}

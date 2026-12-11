@@ -68,7 +68,7 @@ func (s *Service) StartTelegram(ctx context.Context, raw, purpose, operation, gr
 	})
 	return out, err
 }
-func (s *Service) Telegram(ctx context.Context, raw, state string, input usecase.TelegramAuthInput, browser string) (Result, error) {
+func (s *Service) Telegram(ctx context.Context, raw, state string, input usecase.TelegramAuthInput, browser string, legacyProof ...string) (Result, error) {
 	var out Result
 	if s.cfg.BotToken == "" {
 		return out, ErrUnavailable
@@ -126,35 +126,50 @@ func (s *Service) Telegram(ctx context.Context, raw, state string, input usecase
 			identity, err := tx.Identity(subject)
 			var u entity.User
 			if errors.Is(err, repo.ErrNotFound) {
-				if action.Target != "consent/v1" {
+				if !s.cfg.LegacyTelegramMigration && action.Target != "consent/v1" {
 					return ErrConsentRequired
 				}
 				legacy, e := tx.LegacyUser(subject)
+				claimed := false
 				if e == nil && legacy.ID != uuid.Nil {
 					decision, e := tx.MigrationDecision(legacy.ID)
-					if errors.Is(e, repo.ErrNotFound) {
+					if errors.Is(e, repo.ErrNotFound) && s.cfg.LegacyTelegramMigration {
+						rawJWT := ""
+						if len(legacyProof) > 0 {
+							rawJWT = legacyProof[0]
+						}
+						if e = s.claimLegacyTelegram(tx, legacy, subject, rawJWT, input.Hash, now); e != nil {
+							return e
+						}
+						u = legacy
+						u.Password = ""
+						claimed = true
+					} else if errors.Is(e, repo.ErrNotFound) {
 						return ErrConflict
-					}
-					if e != nil {
+					} else if e != nil {
 						return e
-					}
-					if decision.Kind != "password" {
+					} else if decision.Kind != "password" {
 						return ErrConflict
 					}
 				} else if e != nil && !errors.Is(e, repo.ErrNotFound) {
 					return e
 				}
-				u = entity.User{ID: uuid.New(), Username: "user_" + uuid.NewString(), DisplayName: input.FirstName}
-				if err = tx.CreateUser(u); err != nil {
-					return err
-				}
-				if err = tx.SaveAccount(entity.AuthAccount{UserID: u.ID, Origin: "telegram", TermsAcceptedAt: &now}); err != nil {
-					return err
-				}
-				if err = tx.PutIdentity(entity.AuthIdentity{Subject: subject, UserID: u.ID}); errors.Is(err, repo.ErrDuplicate) {
-					return ErrConflict
-				} else if err != nil {
-					return err
+				if !claimed {
+					if action.Target != "consent/v1" {
+						return ErrConsentRequired
+					}
+					u = entity.User{ID: uuid.New(), Username: "user_" + uuid.NewString(), DisplayName: input.FirstName}
+					if err = tx.CreateUser(u); err != nil {
+						return err
+					}
+					if err = tx.SaveAccount(entity.AuthAccount{UserID: u.ID, Origin: "telegram", TermsAcceptedAt: &now}); err != nil {
+						return err
+					}
+					if err = tx.PutIdentity(entity.AuthIdentity{Subject: subject, UserID: u.ID}); errors.Is(err, repo.ErrDuplicate) {
+						return ErrConflict
+					} else if err != nil {
+						return err
+					}
 				}
 			} else if err != nil {
 				return err
