@@ -48,15 +48,16 @@ type DBConfig struct {
 }
 
 type AuthConfig struct {
-	JWTSecret      string
-	BotToken       string
-	CookieDomain   string
-	AppURL         string
-	MailKey        string
-	MailFrom       string
-	MigrationReady bool
-	SessionDays    int
-	IdleDays       int
+	JWTSecret          string
+	BotToken           string
+	CookieDomain       string
+	AppURL             string
+	MailKey            string
+	MailFrom           string
+	MigrationReady     bool
+	MigrationAuditOnly bool
+	SessionDays        int
+	IdleDays           int
 }
 
 type S3Config struct {
@@ -88,15 +89,16 @@ func LoadConfig() (*Config, error) {
 			SSLMode:  getEnv("DB_SSLMODE", "disable"),
 		},
 		Auth: AuthConfig{
-			JWTSecret:      getEnv("JWT_SECRET", ""),
-			BotToken:       getEnv("BOT_TOKEN", ""),
-			CookieDomain:   getEnv("COOKIE_DOMAIN", "prosto-namekni.ru"),
-			AppURL:         getEnv("AUTH_APP_URL", "https://prosto-namekni.ru"),
-			MailKey:        getEnv("AUTH_MAIL_KEY", ""),
-			MailFrom:       getEnv("AUTH_MAIL_FROM", getEnv("MAIL_FROM", "Просто намекни <noreply@prosto-namekni.ru>")),
-			MigrationReady: getEnv("AUTH_V2_MIGRATION_READY", "false") == "true",
-			SessionDays:    getEnvAsInt("AUTH_SESSION_DAYS", 30),
-			IdleDays:       getEnvAsInt("AUTH_IDLE_DAYS", 14),
+			JWTSecret:          getEnv("JWT_SECRET", ""),
+			BotToken:           getEnv("BOT_TOKEN", ""),
+			CookieDomain:       getEnv("COOKIE_DOMAIN", "prosto-namekni.ru"),
+			AppURL:             getEnv("AUTH_APP_URL", "https://prosto-namekni.ru"),
+			MailKey:            getEnv("AUTH_MAIL_KEY", ""),
+			MailFrom:           getEnv("AUTH_MAIL_FROM", getEnv("MAIL_FROM", "Просто намекни <noreply@prosto-namekni.ru>")),
+			MigrationReady:     getEnv("AUTH_V2_MIGRATION_READY", "false") == "true",
+			MigrationAuditOnly: getEnv("AUTH_MIGRATION_AUDIT_ONLY", "false") == "true",
+			SessionDays:        getEnvAsInt("AUTH_SESSION_DAYS", 30),
+			IdleDays:           getEnvAsInt("AUTH_IDLE_DAYS", 14),
 		},
 		S3: loadS3Config(),
 		Notify: NotifyConfig{

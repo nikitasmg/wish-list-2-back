@@ -91,3 +91,22 @@ func TestLoadConfig_ExternalS3UsesTLSByDefault(t *testing.T) {
 		t.Fatal("external S3 must default to TLS instead of inheriting local MinIO settings")
 	}
 }
+
+func TestAuthAuditModeDefaultsOffAndDoesNotGrantMigrationReadiness(t *testing.T) {
+	for _, value := range []string{"", "false", "true"} {
+		t.Run(value, func(t *testing.T) {
+			t.Setenv("AUTH_MIGRATION_AUDIT_ONLY", value)
+			t.Setenv("AUTH_V2_MIGRATION_READY", "false")
+			cfg, err := LoadConfig()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.Auth.MigrationAuditOnly != (value == "true") {
+				t.Fatal("wrong audit mode")
+			}
+			if cfg.Auth.MigrationReady {
+				t.Fatal("audit must not grant migration readiness")
+			}
+		})
+	}
+}
