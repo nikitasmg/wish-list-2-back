@@ -18,6 +18,10 @@ func (m *MockPresentRepo) Create(ctx context.Context, present entity.Present) er
 	return args.Error(0)
 }
 
+func (m *MockPresentRepo) CreateWithPool(ctx context.Context, present entity.Present, target int64) error {
+	return m.Called(ctx, present, target).Error(0)
+}
+
 func (m *MockPresentRepo) GetByID(ctx context.Context, id uuid.UUID) (entity.Present, error) {
 	args := m.Called(ctx, id)
 	return args.Get(0).(entity.Present), args.Error(1)

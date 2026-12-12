@@ -56,6 +56,9 @@ func (uc *presentUseCase) Create(ctx context.Context, userID, wishlistID uuid.UU
 	if err := uc.assertOwner(ctx, userID, wishlistID); err != nil {
 		return entity.Present{}, err
 	}
+	if input.PoolTarget != nil && (*input.PoolTarget <= 0 || *input.PoolTarget > entity.MaxGiftAmount) {
+		return entity.Present{}, errors.New("укажите цель складчины от 0,01 до 100 000 000 ₽")
+	}
 
 	if err := validateDescription(input.Description); err != nil {
 		return entity.Present{}, err
@@ -105,7 +108,13 @@ func (uc *presentUseCase) Create(ctx context.Context, userID, wishlistID uuid.UU
 		SortOrder: int(count),
 	}
 
-	if err := uc.presentRepo.Create(ctx, p); err != nil {
+	if input.PoolTarget != nil {
+		p.PoolConfigured = true
+		err = uc.presentRepo.CreateWithPool(ctx, p, *input.PoolTarget)
+	} else {
+		err = uc.presentRepo.Create(ctx, p)
+	}
+	if err != nil {
 		return entity.Present{}, fmt.Errorf("create present: %w", err)
 	}
 	if p.IsMain {
@@ -186,6 +195,9 @@ func (uc *presentUseCase) GetAllByWishlist(ctx context.Context, wishlistID, view
 }
 
 func (uc *presentUseCase) Update(ctx context.Context, userID, id uuid.UUID, input usecase.CreatePresentInput) (entity.Present, error) {
+	if input.PoolTarget != nil {
+		return entity.Present{}, errors.New("измените цель в настройках складчины")
+	}
 	if err := validatePresentFields(input.Title, input.Description, input.Link, input.CoverURL); err != nil {
 		return entity.Present{}, err
 	}

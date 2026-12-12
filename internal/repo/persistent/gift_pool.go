@@ -19,7 +19,7 @@ var ErrGiftHidden = errors.New("сбор недоступен")
 var ErrGiftConflict = errors.New("действие недоступно: обновите сбор; организатору нужна подтверждённая почта")
 var ErrGiftInvalid = errors.New("проверьте сумму или ссылку Telegram")
 
-const MaxGiftAmount int64 = 10000000000 // kopecks, 100 million RUB
+const MaxGiftAmount = entity.MaxGiftAmount
 
 type GiftQueue func(repo.AuthStore, uuid.UUID, uuid.UUID, uuid.UUID, string) error
 type GiftStore struct {

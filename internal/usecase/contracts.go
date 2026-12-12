@@ -123,6 +123,7 @@ type TemplateSizes struct {
 
 // CreatePresentInput — входные данные для создания/обновления подарка
 type CreatePresentInput struct {
+	PoolTarget  *int64 // optional: create a pool with this target in integer kopecks
 	Link        string
 	Title       string
 	Description string

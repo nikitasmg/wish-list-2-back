@@ -27,6 +27,22 @@ func (r *presentRepo) Create(ctx context.Context, present entity.Present) error 
 	return nil
 }
 
+// A configured gift must never become visible as an ordinary reservable gift
+// between creating the present and enabling its pool.
+func (r *presentRepo) CreateWithPool(ctx context.Context, present entity.Present, target int64) error {
+	if target <= 0 || target > entity.MaxGiftAmount {
+		return ErrGiftInvalid
+	}
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		m := toPresentModel(present)
+		m.PoolConfigured = true
+		if err := tx.Create(&m).Error; err != nil {
+			return err
+		}
+		return tx.Create(&entity.GiftPool{PresentID: present.ID, Enabled: true, Target: target, Status: "open"}).Error
+	})
+}
+
 func (r *presentRepo) GetByID(ctx context.Context, id uuid.UUID) (entity.Present, error) {
 	var m PresentModel
 	if err := r.db.WithContext(ctx).First(&m, "id = ?", id).Error; err != nil {

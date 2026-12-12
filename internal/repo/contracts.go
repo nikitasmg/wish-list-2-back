@@ -43,6 +43,7 @@ type WishlistRepo interface {
 }
 
 type PresentRepo interface {
+	CreateWithPool(ctx context.Context, present entity.Present, target int64) error
 	SetGroupParticipation(ctx context.Context, id, guestID uuid.UUID, joining bool) error
 	Create(ctx context.Context, present entity.Present) error
 	GetByID(ctx context.Context, id uuid.UUID) (entity.Present, error)

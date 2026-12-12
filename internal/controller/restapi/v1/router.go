@@ -117,6 +117,7 @@ func NewRouter(
 	// Presents (protected)
 	protected.Get("/wishlists/:wishlistId/reservations", presentH.getReservationNames)
 	protected.Post("/wishlists/:wishlistId/presents", presentH.create)
+	protected.Post("/wishlists/:wishlistId/presents/with-pool", presentH.createWithPool)
 	protected.Get("/presents/:id", presentH.getOne)
 	protected.Put("/presents/:id", presentH.update)
 	protected.Delete("/wishlists/:wishlistId/presents/:id", presentH.delete)

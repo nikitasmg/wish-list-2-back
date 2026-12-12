@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -78,6 +79,45 @@ func TestCreate_InvalidWishlistID(t *testing.T) {
 	resp, err := app.Test(req)
 	require.NoError(t, err)
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
+}
+
+func TestCreatePresentParsesPoolTargetAsIntegerKopecks(t *testing.T) {
+	for _, value := range []string{"1500050", "", "0", "-1", "1.5", "10000000001"} {
+		t.Run(value, func(t *testing.T) {
+			pm := &MockPresentUC{}
+			app := setupPresentApp(pm)
+			uid, wid := uuid.New(), uuid.New()
+			valid := value == "1500050" || value == ""
+			if valid {
+				pm.On("Create", mock.Anything, uid, wid, mock.MatchedBy(func(in usecase.CreatePresentInput) bool {
+					return in.Title == "Gift" && ((value == "" && in.PoolTarget == nil) || (value != "" && in.PoolTarget != nil && *in.PoolTarget == 1500050))
+				})).Return(entity.Present{ID: uuid.New()}, nil).Once()
+			}
+			var body bytes.Buffer
+			writer := multipart.NewWriter(&body)
+			require.NoError(t, writer.WriteField("title", "Gift"))
+			if value != "" {
+				require.NoError(t, writer.WriteField("pool_target", value))
+			}
+			require.NoError(t, writer.Close())
+			path := "/api/v1/wishlists/" + wid.String() + "/presents"
+			if value != "" {
+				path += "/with-pool"
+			}
+			req := httptest.NewRequest(http.MethodPost, path, &body)
+			req.Header.Set("Content-Type", writer.FormDataContentType())
+			req.Header.Set("Authorization", "Bearer "+makeTestToken(uid))
+			resp, err := app.Test(req)
+			require.NoError(t, err)
+			defer resp.Body.Close()
+			if valid {
+				require.Equal(t, 201, resp.StatusCode)
+			} else {
+				require.Equal(t, 400, resp.StatusCode)
+			}
+			pm.AssertExpectations(t)
+		})
+	}
 }
 
 func TestDelete_Success(t *testing.T) {

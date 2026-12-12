@@ -5,6 +5,8 @@ import (
 	"time"
 )
 
+const MaxGiftAmount int64 = 10000000000 // kopecks, 100 million RUB
+
 // GiftPool is never serialized into public present responses.
 type GiftPool struct {
 	PresentID uuid.UUID `gorm:"primaryKey"`

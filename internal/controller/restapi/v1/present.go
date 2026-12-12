@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strconv"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/google/uuid"
@@ -81,6 +82,13 @@ func (h *presentHandler) getAll(c *fiber.Ctx) error {
 	}
 
 	return c.JSON(response.Data(presents))
+}
+
+func (h *presentHandler) createWithPool(c *fiber.Ctx) error {
+	if c.FormValue("pool_target") == "" {
+		return c.Status(fiber.StatusBadRequest).JSON(response.Error("укажите цель складчины"))
+	}
+	return h.create(c)
 }
 
 func (h *presentHandler) create(c *fiber.Ctx) error {
@@ -299,6 +307,13 @@ func (h *presentHandler) parsePresentInput(c *fiber.Ctx) (usecase.CreatePresentI
 		CoverURL:    c.FormValue("cover_url"),
 		Type:        c.FormValue("type"),
 		IsMain:      stringToBool(c.FormValue("is_main")),
+	}
+	if raw := c.FormValue("pool_target"); raw != "" {
+		target, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || target <= 0 || target > entity.MaxGiftAmount {
+			return input, errors.New("укажите цель складчины от 0,01 до 100 000 000 ₽")
+		}
+		input.PoolTarget = &target
 	}
 
 	source := c.FormValue("source")
