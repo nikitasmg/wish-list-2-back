@@ -51,7 +51,7 @@ func NewSMTP(cfg Config) (*SMTP, error) {
 func (s *SMTP) Send(ctx context.Context, to, subject, html, text string) error {
 	msg, err := buildMessage(s.from, to, subject, html, text, time.Now())
 	if err != nil {
-		return err
+		return deliveryFailure("message", err)
 	}
 	addr := net.JoinHostPort(s.cfg.Host, strconv.Itoa(s.cfg.Port))
 	dialer := &net.Dialer{Timeout: 15 * time.Second}
@@ -64,7 +64,7 @@ func (s *SMTP) Send(ctx context.Context, to, subject, html, text string) error {
 		conn, err = dialer.DialContext(ctx, "tcp", addr)
 	}
 	if err != nil {
-		return fmt.Errorf("mailer: dial: %w", err)
+		return deliveryFailure("connect", err)
 	}
 	deadline := time.Now().Add(30 * time.Second)
 	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
@@ -84,38 +84,38 @@ func (s *SMTP) Send(ctx context.Context, to, subject, html, text string) error {
 	c, err := smtp.NewClient(conn, s.cfg.Host)
 	if err != nil {
 		_ = conn.Close()
-		return fmt.Errorf("mailer: hello: %w", err)
+		return deliveryFailure("hello", err)
 	}
 	defer c.Close()
 
 	if s.cfg.Port != 465 {
 		if ok, _ := c.Extension("STARTTLS"); !ok {
-			return errors.New("mailer: сервер не умеет STARTTLS")
+			return deliveryFailure("starttls", errors.New("server does not support STARTTLS"))
 		}
 		if err := c.StartTLS(tlsCfg); err != nil {
-			return fmt.Errorf("mailer: starttls: %w", err)
+			return deliveryFailure("starttls", err)
 		}
 	}
 	if s.cfg.User != "" {
 		if err := c.Auth(smtp.PlainAuth("", s.cfg.User, s.cfg.Password, s.cfg.Host)); err != nil {
-			return fmt.Errorf("mailer: auth: %w", err)
+			return deliveryFailure("auth", err)
 		}
 	}
 	if err := c.Mail(s.from.Address); err != nil {
-		return fmt.Errorf("mailer: mail from: %w", err)
+		return deliveryFailure("sender", err)
 	}
 	if err := c.Rcpt(to); err != nil {
-		return fmt.Errorf("mailer: rcpt: %w", err)
+		return deliveryFailure("recipient", err)
 	}
 	w, err := c.Data()
 	if err != nil {
-		return fmt.Errorf("mailer: data: %w", err)
+		return deliveryFailure("data", err)
 	}
 	if _, err := w.Write(msg); err != nil {
-		return fmt.Errorf("mailer: write: %w", err)
+		return deliveryFailure("write", err)
 	}
 	if err := w.Close(); err != nil {
-		return fmt.Errorf("mailer: close data: %w", err)
+		return deliveryFailure("accept", err)
 	}
 	_ = c.Quit() // письмо уже принято; ошибка Quit не повод повторять отправку
 	return nil

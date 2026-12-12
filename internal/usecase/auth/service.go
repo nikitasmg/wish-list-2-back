@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"log"
 	"net/url"
 	"strings"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"main/internal/entity"
 	"main/internal/repo"
 	"main/internal/usecase"
+	"main/pkg/mailer"
 )
 
 type Config struct {
@@ -810,28 +812,46 @@ func (s *Service) DeliverOne(ctx context.Context) error {
 	}
 	m, err := s.store.ClaimMail(time.Now())
 	if err != nil {
+		if !errors.Is(err, repo.ErrNotFound) {
+			log.Print("auth_mail event=failed stage=claim")
+		}
 		return err
 	}
 	if m.GiftPresentID != nil {
 		recipients, ok := s.store.(giftRecipients)
 		if !ok {
+			log.Print("auth_mail event=failed stage=gift_recipient")
 			return ErrUnavailable
 		}
 		to, e := recipients.GiftMailRecipient(m)
 		if e != nil {
+			log.Print("auth_mail event=failed stage=gift_recipient")
 			return e
 		}
 		if to == "" {
 			now := time.Now()
 			m.SentAt = &now
 			m.Payload = nil
-			return s.store.SaveMail(m)
+			if err := s.store.SaveMail(m); err != nil {
+				log.Print("auth_mail event=failed stage=save")
+				return err
+			}
+			log.Print("auth_mail event=skipped stage=gift_recipient")
+			return nil
 		}
 		m.Recipient = to
 	}
 	p, err := s.decrypt(m.Payload)
+	stage, code, timeout := "decrypt", 0, false
 	if err == nil {
 		err = s.cfg.Mailer.Send(ctx, m.Recipient, p.Subject, "<p>"+strings.ReplaceAll(html.EscapeString(p.Text), "\n", "<br>")+"</p>", p.Text)
+		stage, code, timeout = mailer.FailureInfo(err)
+	}
+	if err != nil {
+		log.Printf("auth_mail event=failed stage=%s smtp_code=%d timeout=%t attempt=%d exhausted=%t", stage, code, timeout, m.Attempts, m.Attempts >= 8)
+	} else {
+		// SMTP acceptance is not proof of inbox delivery.
+		log.Print("auth_mail event=smtp_accepted")
 	}
 	now := time.Now()
 	if err == nil {
@@ -846,11 +866,17 @@ func (s *Service) DeliverOne(ctx context.Context) error {
 		}
 	}
 	if e := s.store.SaveMail(m); e != nil {
+		log.Print("auth_mail event=failed stage=save")
 		return e
 	}
 	return err
 }
 func (s *Service) RunMailer(ctx context.Context) {
+	if !s.mailReady() {
+		log.Printf("auth_mail event=disabled smtp_configured=%t key_configured=%t", s.cfg.Mailer != nil, len(s.cfg.MailKey) == 32)
+	} else {
+		log.Print("auth_mail event=worker_started")
+	}
 	tick := time.NewTicker(5 * time.Second)
 	defer tick.Stop()
 	for {
@@ -859,7 +885,9 @@ func (s *Service) RunMailer(ctx context.Context) {
 			return
 		case now := <-tick.C:
 			// Cleanup has its own budget so delivering mail does not repeatedly scan expired rows.
-			_ = s.store.CleanupMail(ctx, now)
+			if err := s.store.CleanupMail(ctx, now); err != nil {
+				log.Print("auth_mail event=failed stage=cleanup")
+			}
 			for i := 0; i < 20; i++ {
 				if err := s.DeliverOne(ctx); err != nil {
 					break
