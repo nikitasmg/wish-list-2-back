@@ -39,13 +39,15 @@ type SantaParticipantModel struct {
 	// Входит в два уникальных индекса: (room_id, user_id) и (room_id, email).
 	RoomID uuid.UUID `gorm:"type:uuid;not null;index;uniqueIndex:idx_santa_participant_user;uniqueIndex:idx_santa_participant_email"`
 	// NULL у гостей: уникальность (room_id, user_id) их не задевает.
-	UserID      *uuid.UUID `gorm:"type:uuid;uniqueIndex:idx_santa_participant_user"`
-	Name        string     `gorm:"not null"`
-	Wishes      string     `gorm:"not null;default:''"`
-	WishlistURL string     `gorm:"column:wishlist_url;not null;default:''"`
-	TokenHash   string     `gorm:"not null;uniqueIndex"`
-	GiftReady   bool       `gorm:"not null;default:false"`
-	Channel     string     `gorm:"not null;default:''"`
+	UserID               *uuid.UUID `gorm:"type:uuid;uniqueIndex:idx_santa_participant_user"`
+	Name                 string     `gorm:"not null"`
+	Wishes               string     `gorm:"not null;default:''"`
+	WishlistURL          string     `gorm:"column:wishlist_url;not null;default:''"`
+	ProfileCodeHash      *string
+	ProfileCodeExpiresAt *time.Time
+	TokenHash            string `gorm:"not null;uniqueIndex"`
+	GiftReady            bool   `gorm:"not null;default:false"`
+	Channel              string `gorm:"not null;default:''"`
 	// NULL, пока адреса нет: уникальность (room_id, email) пустых не задевает.
 	Email *string `gorm:"uniqueIndex:idx_santa_participant_email"`
 	// Адрес, ждущий кода. Уникальности нет: занять адрес можно только подтвердив.

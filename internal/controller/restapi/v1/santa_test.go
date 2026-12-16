@@ -572,3 +572,19 @@ func TestSantaRecoveryRequiresLoginAndReturnsOnlySuccess(t *testing.T) {
 	assert.JSONEq(t, `{"data":true}`, string(body))
 	m.AssertExpectations(t)
 }
+
+func (m *MockSantaUC) RequestProfileCode(ctx context.Context, slug string, userID uuid.UUID) error {
+	return m.Called(ctx, slug, userID).Error(0)
+}
+func (m *MockSantaUC) LinkProfile(ctx context.Context, slug string, auth usecase.SantaAuth, id uuid.UUID, code string) error {
+	return m.Called(ctx, slug, auth, id, code).Error(0)
+}
+
+func TestSantaProfileRequiresSession(t *testing.T) {
+	m := &MockSantaUC{}
+	app := newSantaApp(m)
+	for _, suffix := range []string{"", "/code"} {
+		status, _ := doReq(t, app, httptest.NewRequest(http.MethodPost, "/api/v1/santa/r/abcdefgh/me/profile"+suffix, nil))
+		assert.Equal(t, http.StatusUnauthorized, status)
+	}
+}

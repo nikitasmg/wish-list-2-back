@@ -39,6 +39,8 @@ func NewSantaRouter(router fiber.Router, jwtSecret, webhookSecret string, uc use
 
 	api.Get("/r/:slug", h.invite)
 	api.Post("/r/:slug/join", optional, h.join)
+	api.Post("/r/:slug/me/profile/code", middleware.SessionRequired(sessionAuth), emailCodeLimiter(EmailCodePerMinute, time.Minute), emailCodeLimiter(EmailCodePerHour, time.Hour), h.profileCode)
+	api.Post("/r/:slug/me/profile", middleware.SessionRequired(sessionAuth), h.linkProfile)
 	api.Get("/r/:slug/me", optional, h.me)
 	api.Patch("/r/:slug/me", optional, h.updateMe)
 	api.Delete("/r/:slug/me", optional, h.leave)
@@ -484,4 +486,29 @@ func (h *santaHandler) telegramWebhook(secret string) fiber.Handler {
 		}
 		return c.SendStatus(fiber.StatusOK)
 	}
+}
+
+func (h *santaHandler) profileCode(c *fiber.Ctx) error {
+	userID, err := getUserID(c)
+	if err != nil {
+		return c.SendStatus(401)
+	}
+	if err = h.uc.RequestProfileCode(c.Context(), c.Params("slug"), userID); err != nil {
+		return santaError(c, err)
+	}
+	return c.JSON(response.Data(true))
+}
+
+func (h *santaHandler) linkProfile(c *fiber.Ctx) error {
+	var body struct {
+		ParticipantID uuid.UUID `json:"participantId"`
+		Code          string    `json:"code"`
+	}
+	if err := c.BodyParser(&body); err != nil {
+		return c.Status(400).JSON(response.Error("invalid input"))
+	}
+	if err := h.uc.LinkProfile(c.Context(), c.Params("slug"), santaAuth(c), body.ParticipantID, body.Code); err != nil {
+		return santaError(c, err)
+	}
+	return c.JSON(response.Data(true))
 }

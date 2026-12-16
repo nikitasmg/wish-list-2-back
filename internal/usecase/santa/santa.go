@@ -181,7 +181,7 @@ func (uc *santaUseCase) ListRooms(ctx context.Context, userID uuid.UUID) ([]usec
 	}
 	out := make([]usecase.SantaRoomSummary, len(rooms))
 	for i, r := range rooms {
-		out[i] = usecase.SantaRoomSummary{SantaRoom: r, IsOwner: r.OwnerID == userID, ParticipantsCount: counts[r.ID]}
+		out[i] = usecase.SantaRoomSummary{SantaRoom: r, IsParticipant: r.Joined, IsOwner: r.OwnerID == userID, ParticipantsCount: counts[r.ID]}
 	}
 	return out, nil
 }

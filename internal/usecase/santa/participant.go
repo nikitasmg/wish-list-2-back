@@ -61,11 +61,10 @@ func (uc *santaUseCase) invite(ctx context.Context, room entity.SantaRoom) (usec
 	}, nil
 }
 
-// participant: сначала секрет из личной ссылки, потом аккаунт. Устаревший
-// токен в браузере не мешает войти по аккаунту.
+// Карточка профиля важнее сохранённого в браузере гостевого токена.
 func (uc *santaUseCase) participant(ctx context.Context, room entity.SantaRoom, auth usecase.SantaAuth) (entity.SantaParticipant, error) {
-	if auth.Token != "" {
-		p, err := uc.santa.GetParticipantByToken(ctx, room.ID, hashToken(auth.Token))
+	if auth.UserID != nil {
+		p, err := uc.santa.GetParticipantByUser(ctx, room.ID, *auth.UserID)
 		if err == nil {
 			return p, nil
 		}
@@ -73,8 +72,8 @@ func (uc *santaUseCase) participant(ctx context.Context, room entity.SantaRoom, 
 			return entity.SantaParticipant{}, err
 		}
 	}
-	if auth.UserID != nil {
-		p, err := uc.santa.GetParticipantByUser(ctx, room.ID, *auth.UserID)
+	if auth.Token != "" {
+		p, err := uc.santa.GetParticipantByToken(ctx, room.ID, hashToken(auth.Token))
 		if err == nil {
 			return p, nil
 		}
@@ -91,7 +90,7 @@ func (uc *santaUseCase) me(ctx context.Context, room entity.SantaRoom, p entity.
 		return usecase.SantaMe{}, err
 	}
 	me := usecase.SantaMe{
-		ParticipantID: p.ID, Name: p.Name, Wishes: p.Wishes, WishlistURL: p.WishlistURL, Room: inv,
+		Linked: p.UserID != nil, ParticipantID: p.ID, Name: p.Name, Wishes: p.Wishes, WishlistURL: p.WishlistURL, Room: inv,
 		Notify: notifyView(p), GiftReady: p.GiftReady,
 	}
 	if room.Status != entity.SantaRoomDrawn {
@@ -192,13 +191,16 @@ func (uc *santaUseCase) Join(ctx context.Context, slug string, auth usecase.Sant
 		// того, что есть под рукой; полную фронт получит запросом /me.
 		log.Printf("santa: join: me: %v", err)
 		me = usecase.SantaMe{
-			ParticipantID: p.ID, Name: p.Name, Wishes: p.Wishes, WishlistURL: p.WishlistURL,
+			Linked: p.UserID != nil, ParticipantID: p.ID, Name: p.Name, Wishes: p.Wishes, WishlistURL: p.WishlistURL,
 			Notify: notifyView(p),
 			Room: usecase.SantaInvite{
 				Slug: room.Slug, Title: room.Title, Budget: room.Budget, ExchangeDate: room.ExchangeDate,
 				DrawAt: room.DrawAt, Message: room.Message, Status: room.Status, DrawnAt: room.DrawnAt,
 			},
 		}
+	}
+	if userID != nil {
+		raw = ""
 	}
 	return usecase.SantaJoinResult{Token: raw, Me: me}, nil
 }

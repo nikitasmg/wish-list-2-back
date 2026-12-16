@@ -63,8 +63,12 @@ func (r *santaRepo) GetRoomBySlug(ctx context.Context, slug string) (entity.Sant
 
 func (r *santaRepo) ListRoomsByUser(ctx context.Context, userID uuid.UUID) ([]entity.SantaRoom, error) {
 	joined := r.db.Model(&SantaParticipantModel{}).Select("room_id").Where("user_id = ?", userID)
-	var models []SantaRoomModel
-	if err := r.db.WithContext(ctx).
+	var models []struct {
+		SantaRoomModel
+		Joined bool
+	}
+	if err := r.db.WithContext(ctx).Model(&SantaRoomModel{}).
+		Select("santa_rooms.*, id IN (?) AS joined", joined).
 		Where("owner_id = ? OR id IN (?)", userID, joined).
 		Order("created_at DESC").
 		Find(&models).Error; err != nil {
@@ -72,7 +76,8 @@ func (r *santaRepo) ListRoomsByUser(ctx context.Context, userID uuid.UUID) ([]en
 	}
 	rooms := make([]entity.SantaRoom, len(models))
 	for i, m := range models {
-		rooms[i] = toSantaRoomEntity(m)
+		rooms[i] = toSantaRoomEntity(m.SantaRoomModel)
+		rooms[i].Joined = m.Joined
 	}
 	return rooms, nil
 }
@@ -437,6 +442,49 @@ func (r *santaRepo) RotateParticipantToken(ctx context.Context, p entity.SantaPa
 		UpdateColumn("token_hash", newHash)
 	if res.Error != nil {
 		return santaErr("santaRepo.RotateParticipantToken", res.Error)
+	}
+	if res.RowsAffected == 0 {
+		return repo.ErrNotFound
+	}
+	return nil
+}
+
+// Только действующая почта аккаунта. PendingEmail не подтверждает владение.
+func (r *santaRepo) ProfileGuest(ctx context.Context, roomID, userID uuid.UUID) (entity.SantaParticipant, error) {
+	return r.getParticipant(ctx, "santaRepo.ProfileGuest",
+		"room_id = ? AND user_id IS NULL AND email_verified_at IS NOT NULL AND email <> '' AND email = (SELECT email FROM auth_accounts WHERE user_id = ? AND NOT registration_pending)", roomID, userID)
+}
+
+func (r *santaRepo) guest(ctx context.Context, p entity.SantaParticipant) *gorm.DB {
+	return r.db.WithContext(ctx).Model(&SantaParticipantModel{}).
+		Where("room_id = ? AND id = ? AND user_id IS NULL AND token_hash = ?", p.RoomID, p.ID, p.TokenHash)
+}
+
+func (r *santaRepo) SaveProfileCode(ctx context.Context, p entity.SantaParticipant, hash string, expires time.Time) error {
+	res := r.guest(ctx, p).Where("email = ? AND email_verified_at IS NOT NULL", p.Email).
+		UpdateColumns(map[string]any{"profile_code_hash": hash, "profile_code_expires_at": expires})
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return repo.ErrNotFound
+	}
+	return nil
+}
+
+// Одно условное обновление исключает повторную привязку и гонку со сменой ссылки.
+func (r *santaRepo) LinkProfile(ctx context.Context, p entity.SantaParticipant, userID uuid.UUID, codeHash, newHash string, now time.Time) error {
+	q := r.guest(ctx, p)
+	if codeHash != "" {
+		q = q.Where("profile_code_hash = ? AND profile_code_expires_at > ?", codeHash, now).
+			Where("email = ? AND email_verified_at IS NOT NULL AND email = (SELECT email FROM auth_accounts WHERE user_id = ? AND NOT registration_pending)", p.Email, userID)
+	}
+	res := q.UpdateColumns(map[string]any{"user_id": userID, "token_hash": newHash, "profile_code_hash": nil, "profile_code_expires_at": nil})
+	if isUniqueViolation(res.Error, "idx_santa_participant_user") {
+		return repo.ErrDuplicate
+	}
+	if res.Error != nil {
+		return res.Error
 	}
 	if res.RowsAffected == 0 {
 		return repo.ErrNotFound

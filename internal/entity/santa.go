@@ -17,6 +17,7 @@ const (
 )
 
 type SantaRoom struct {
+	Joined  bool      `json:"-"` // Для списка комнат текущего пользователя.
 	ID      uuid.UUID `json:"id"`
 	OwnerID uuid.UUID `json:"ownerId"`
 	// Slug — короткий адрес комнаты в ссылке-приглашении.

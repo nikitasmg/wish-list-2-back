@@ -131,13 +131,12 @@ func TestGetMe_NoCredentialsIsNotFound(t *testing.T) {
 	assert.ErrorIs(t, err, usecase.ErrSantaNotFound)
 }
 
-func TestGetMe_FallsBackToAccount(t *testing.T) {
+func TestGetMe_ProfileBeforeBrowserToken(t *testing.T) {
 	sr, ur, uc := newUC()
 	room := openRoom(uuid.New())
 	user := uuid.New()
 	p := entity.SantaParticipant{ID: uuid.New(), RoomID: room.ID, UserID: &user, Name: "Никита"}
 	sr.On("GetRoomBySlug", mock.Anything, room.Slug).Return(room, nil)
-	sr.On("GetParticipantByToken", mock.Anything, room.ID, mock.Anything).Return(entity.SantaParticipant{}, repo.ErrNotFound)
 	sr.On("GetParticipantByUser", mock.Anything, room.ID, user).Return(p, nil)
 	sr.On("CountParticipants", mock.Anything, []uuid.UUID{room.ID}).Return(map[uuid.UUID]int{room.ID: 3}, nil)
 	ur.On("GetByID", mock.Anything, room.OwnerID).Return(entity.User{}, nil)
@@ -146,6 +145,8 @@ func TestGetMe_FallsBackToAccount(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, p.ID, me.ParticipantID)
+	assert.True(t, me.Linked)
+	sr.AssertNotCalled(t, "GetParticipantByToken", mock.Anything, mock.Anything, mock.Anything)
 }
 
 func TestGetMe_DrawnShowsReceiver(t *testing.T) {
@@ -284,10 +285,12 @@ func TestJoin_StoresUserID(t *testing.T) {
 	}).Return(nil)
 	ur.On("GetByID", mock.Anything, room.OwnerID).Return(entity.User{}, nil)
 
-	_, err := uc.Join(ctx, room.Slug, usecase.SantaAuth{UserID: &user}, usecase.SantaProfileInput{Name: "Маша"})
+	result, err := uc.Join(ctx, room.Slug, usecase.SantaAuth{UserID: &user}, usecase.SantaProfileInput{Name: "Маша"})
 
 	require.NoError(t, err)
 	require.NotNil(t, stored.UserID)
+	assert.Empty(t, result.Token)
+	assert.True(t, result.Me.Linked)
 	assert.Equal(t, user, *stored.UserID)
 }
 

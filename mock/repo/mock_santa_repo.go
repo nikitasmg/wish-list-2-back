@@ -200,3 +200,16 @@ func (m *MockSantaRepo) SetGiftReady(ctx context.Context, roomID, participantID 
 func (m *MockSantaRepo) RotateParticipantToken(ctx context.Context, p entity.SantaParticipant, newHash string) error {
 	return m.Called(ctx, p, newHash).Error(0)
 }
+
+func (m *MockSantaRepo) ProfileGuest(ctx context.Context, roomID, userID uuid.UUID) (entity.SantaParticipant, error) {
+	args := m.Called(ctx, roomID, userID)
+	return args.Get(0).(entity.SantaParticipant), args.Error(1)
+}
+
+func (m *MockSantaRepo) SaveProfileCode(ctx context.Context, p entity.SantaParticipant, hash string, expires time.Time) error {
+	return m.Called(ctx, p, hash, expires).Error(0)
+}
+
+func (m *MockSantaRepo) LinkProfile(ctx context.Context, p entity.SantaParticipant, userID uuid.UUID, codeHash, newHash string, now time.Time) error {
+	return m.Called(ctx, p, userID, codeHash, newHash, now).Error(0)
+}

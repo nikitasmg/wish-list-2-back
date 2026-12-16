@@ -388,3 +388,35 @@ func TestSendRecoveryLink(t *testing.T) {
 		})
 	}
 }
+
+func TestLinkProfileWithGuestToken(t *testing.T) {
+	uc, sr, _, _, room, p := channelUC(t)
+	ctx := context.Background()
+	user := uuid.New()
+	auth := usecase.SantaAuth{UserID: &user, Token: "tok"}
+	require.ErrorIs(t, uc.LinkProfile(ctx, room.Slug, tokAuth, p.ID, ""), usecase.ErrSantaNotFound)
+	require.ErrorIs(t, uc.LinkProfile(ctx, room.Slug, auth, uuid.New(), ""), usecase.ErrSantaNotFound)
+	sr.On("LinkProfile", mock.Anything, p, user, "", mock.MatchedBy(func(h string) bool { return h != "" && h != p.TokenHash }), chNow).Return(nil).Once()
+	require.NoError(t, uc.LinkProfile(ctx, room.Slug, auth, p.ID, ""))
+	sr.AssertExpectations(t)
+}
+
+func TestLinkProfileByVerifiedEmail(t *testing.T) {
+	uc, sr, mail, _, room, p := channelUC(t)
+	ctx := context.Background()
+	user := uuid.New()
+	p.Email = "anna@example.org"
+	p.EmailVerifiedAt = &chNow
+	sr.On("ProfileGuest", mock.Anything, room.ID, user).Return(p, nil)
+	var stored string
+	sr.On("SaveProfileCode", mock.Anything, p, mock.Anything, chNow.Add(emailCodeTTL)).Run(func(a mock.Arguments) { stored = a.String(2) }).Return(nil).Once()
+	require.NoError(t, uc.RequestProfileCode(ctx, room.Slug, user))
+	require.Equal(t, p.Email, mail.to)
+	code := regexp.MustCompile("(?m)^[a-zA-Z0-9_-]{12}$").FindString(mail.text)
+	require.NotEmpty(t, code)
+	require.Equal(t, profileHash(user, p, code), stored)
+	require.ErrorIs(t, uc.RequestProfileCode(ctx, room.Slug, user), usecase.ErrSantaRecoveryLimit)
+	sr.On("LinkProfile", mock.Anything, p, user, stored, mock.Anything, chNow).Return(nil).Once()
+	require.NoError(t, uc.LinkProfile(ctx, room.Slug, usecase.SantaAuth{UserID: &user}, uuid.Nil, code))
+	sr.AssertNumberOfCalls(t, "LinkProfile", 1)
+}

@@ -136,6 +136,9 @@ const (
 var ErrTooSoon = errors.New("too soon")
 
 type SantaRepo interface {
+	ProfileGuest(ctx context.Context, roomID, userID uuid.UUID) (entity.SantaParticipant, error)
+	SaveProfileCode(ctx context.Context, p entity.SantaParticipant, hash string, expires time.Time) error
+	LinkProfile(ctx context.Context, p entity.SantaParticipant, userID uuid.UUID, codeHash, newHash string, now time.Time) error
 	CreateRoom(ctx context.Context, room entity.SantaRoom) error
 	GetRoomByID(ctx context.Context, id uuid.UUID) (entity.SantaRoom, error)
 	GetRoomBySlug(ctx context.Context, slug string) (entity.SantaRoom, error)

@@ -174,6 +174,7 @@ func TestSantaRepo_ListRoomsByUser(t *testing.T) {
 	got := []uuid.UUID{}
 	for _, room := range rooms {
 		got = append(got, room.ID)
+		assert.Equal(t, room.ID == joined.ID, room.Joined)
 	}
 	assert.ElementsMatch(t, []uuid.UUID{mine.ID, joined.ID}, got)
 }
@@ -351,4 +352,40 @@ func TestSantaRepo_RotateParticipantTokenAfterDraw(t *testing.T) {
 	after, err := r.GetAssignment(ctx, room.ID, p.ID)
 	require.NoError(t, err)
 	assert.Equal(t, pair, after)
+}
+
+func TestSantaRepo_ProfileLink(t *testing.T) {
+	ctx := context.Background()
+	db := setupSantaDB(t)
+	require.NoError(t, db.AutoMigrate(&entity.AuthAccount{}))
+	r := persistent.NewSantaRepo(db)
+	user, other := uuid.New(), uuid.New()
+	room := seedRoom(t, r, user)
+	now := time.Now()
+	email := "guest@example.org"
+	require.NoError(t, db.Create(&entity.AuthAccount{UserID: user, PendingEmail: &email}).Error)
+	p := entity.SantaParticipant{ID: uuid.New(), RoomID: room.ID, Email: email, EmailVerifiedAt: &now, Name: "Аня", Wishes: "Книга", TokenHash: "old"}
+	require.NoError(t, r.CreateParticipant(ctx, p))
+	_, err := r.ProfileGuest(ctx, room.ID, user)
+	require.ErrorIs(t, err, repo.ErrNotFound)
+	require.NoError(t, db.Model(&entity.AuthAccount{}).Where("user_id = ?", user).Update("email", email).Error)
+	guest, err := r.ProfileGuest(ctx, room.ID, user)
+	require.NoError(t, err)
+	require.NoError(t, r.SaveProfileCode(ctx, guest, "valid", now.Add(time.Minute)))
+	require.ErrorIs(t, r.LinkProfile(ctx, guest, user, "wrong", "new", now), repo.ErrNotFound)
+	require.ErrorIs(t, r.LinkProfile(ctx, guest, user, "valid", "new", now.Add(time.Hour)), repo.ErrNotFound)
+	require.ErrorIs(t, r.LinkProfile(ctx, guest, other, "valid", "new", now), repo.ErrNotFound)
+	require.NoError(t, db.Model(&persistent.SantaRoomModel{}).Where("id = ?", room.ID).Update("status", "drawn").Error)
+	require.NoError(t, r.LinkProfile(ctx, guest, user, "valid", "new", now))
+	require.ErrorIs(t, r.LinkProfile(ctx, guest, other, "", "again", now), repo.ErrNotFound)
+	_, err = r.GetParticipantByToken(ctx, room.ID, "old")
+	require.ErrorIs(t, err, repo.ErrNotFound)
+	saved, err := r.GetParticipantByUser(ctx, room.ID, user)
+	require.NoError(t, err)
+	require.Equal(t, p.ID, saved.ID)
+	require.Equal(t, p.Wishes, saved.Wishes)
+	rooms, err := r.ListRoomsByUser(ctx, user)
+	require.NoError(t, err)
+	require.Len(t, rooms, 1)
+	require.True(t, rooms[0].Joined)
 }

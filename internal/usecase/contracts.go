@@ -386,13 +386,14 @@ type SantaProfileInput struct {
 }
 
 // SantaAuth — кто пришёл в комнату: секрет из личной ссылки и/или вошедший
-// пользователь. Токен проверяется первым.
+// пользователь. Сначала проверяется профиль.
 type SantaAuth struct {
 	Token  string
 	UserID *uuid.UUID
 }
 
 type SantaRoomSummary struct {
+	IsParticipant bool `json:"isParticipant"`
 	entity.SantaRoom
 	IsOwner           bool `json:"isOwner"`
 	ParticipantsCount int  `json:"participantsCount"`
@@ -490,6 +491,7 @@ type SantaChatUnread struct {
 }
 
 type SantaMe struct {
+	Linked        bool            `json:"linked"`
 	ParticipantID uuid.UUID       `json:"participantId"`
 	Name          string          `json:"name"`
 	Wishes        string          `json:"wishes"`
@@ -531,6 +533,8 @@ type SantaUseCase interface {
 	// Участник. Комната по slug; нет комнаты или участника — ErrSantaNotFound.
 	GetInvite(ctx context.Context, slug string) (SantaInvite, error)
 	Join(ctx context.Context, slug string, auth SantaAuth, in SantaProfileInput) (SantaJoinResult, error)
+	RequestProfileCode(ctx context.Context, slug string, userID uuid.UUID) error
+	LinkProfile(ctx context.Context, slug string, auth SantaAuth, participantID uuid.UUID, code string) error
 	GetMe(ctx context.Context, slug string, auth SantaAuth) (SantaMe, error)
 	// UpdateMe: после жеребьёвки имя менять нельзя (его уже знает Санта),
 	// пожелания и вишлист — можно.
