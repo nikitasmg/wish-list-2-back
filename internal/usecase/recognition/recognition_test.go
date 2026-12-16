@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"image"
 	"image/jpeg"
 	"net/http"
@@ -18,15 +19,22 @@ func TestRecognize(t *testing.T) {
 	if err := jpeg.Encode(&photo, image.NewRGBA(image.Rect(0, 0, 500, 700)), nil); err != nil {
 		t.Fatal(err)
 	}
+	reply := func(content string) string {
+		return fmt.Sprintf(`{"result":{"choices":[{"message":{"reasoning":"ignore","content":%q}}]},"success":true}`, content)
+	}
 	for _, tc := range []struct {
 		name   string
 		status int
 		answer string
 		want   error
 	}{
-		{"product", 200, `{"title":"  Кружка Лес ","price":1290,"article":"128634721","marketplace":"Wildberries","photo":[39,72,958,610]}`, nil},
-		{"ambiguous", 200, `{"title":""}`, ErrNoProduct},
+		{"product", 200, reply(`{"title":"  Кружка Лес ","price":1290,"article":"128634721","marketplace":"Wildberries","photo":[39,72,958,610]}`), nil},
+		{"ambiguous", 200, reply(`{"title":""}`), ErrNoProduct},
+		{"broken content", 200, reply("not JSON"), ErrProvider},
 		{"broken response", 200, "not JSON", ErrProvider},
+		{"no choices", 200, `{"success":true,"result":{"choices":[]}}`, ErrProvider},
+		{"failed request", 200, `{"success":false,"result":{"choices":[{"message":{"content":"{}"}}]}}`, ErrProvider},
+		{"access denied", 403, "", ErrProvider},
 		{"bad credentials", 401, "", ErrProvider},
 		{"quota", 429, "", ErrBusy},
 	} {
@@ -36,7 +44,6 @@ func TestRecognize(t *testing.T) {
 					t.Error("bad credentials or method")
 				}
 				var req struct {
-					Model    string
 					Messages []struct {
 						Content []struct {
 							Image struct{ URL string } `json:"image_url"`
@@ -44,14 +51,19 @@ func TestRecognize(t *testing.T) {
 					}
 					Format struct{ Type string } `json:"response_format"`
 				}
-				if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Model != "nvidia/nemotron-3.5-super-vl-120b-a12b" || req.Format.Type != "json_schema" || len(req.Messages) != 1 || len(req.Messages[0].Content) != 2 || !strings.HasPrefix(req.Messages[0].Content[1].Image.URL, "data:image/jpeg;base64,") {
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Format.Type != "json_schema" ||
+					len(req.Messages) != 1 || len(req.Messages[0].Content) != 2 ||
+					!strings.HasPrefix(req.Messages[0].Content[1].Image.URL, "data:image/jpeg;base64,") {
 					t.Error("bad multimodal request")
 				}
 				w.WriteHeader(tc.status)
-				json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"content": tc.answer}}}})
+				fmt.Fprint(w, tc.answer)
 			}))
 			defer server.Close()
-			client := New("test")
+			client := New("account", "test")
+			if client.endpoint != "https://api.cloudflare.com/client/v4/accounts/account/ai/run/@cf/google/gemma-4-26b-a4b-it" {
+				t.Fatal("wrong Workers AI endpoint")
+			}
 			client.endpoint = server.URL
 			got, err := client.Recognize(context.Background(), photo.Bytes())
 			if !errors.Is(err, tc.want) {
@@ -70,7 +82,7 @@ func TestRejectInvalidImageBeforeRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, data := range [][]byte{nil, []byte("plain text"), huge.Bytes(), make([]byte, 2<<20+1)} {
-		client := New("test")
+		client := New("account", "test")
 		client.endpoint = ""
 		if _, err := client.Recognize(context.Background(), data); !errors.Is(err, ErrImage) {
 			t.Errorf("error %v", err)

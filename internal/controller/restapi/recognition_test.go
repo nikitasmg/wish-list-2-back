@@ -13,17 +13,22 @@ import (
 
 func TestRecognitionAvailability(t *testing.T) {
 	for _, tc := range []struct {
-		env  string
-		key  string
-		want bool
+		env, account, token string
+		want                bool
 	}{
-		{"development", "example-key", true},
-		{"development", "", false},
-		{"production", "example-key", true},
-		{"production", "", false},
+		{"development", " account ", " token ", true},
+		{"development", "", "", false},
+		{"production", "account", "token", true},
+		{"production", "account", "  ", false},
+		{"production", "", "token", false},
 	} {
 		app := fiber.New()
-		cfg := &config.Config{App: config.AppConfig{Env: tc.env, CORSOrigin: "http://localhost:3000"}, NVIDIAKey: tc.key}
+		t.Setenv("APP_ENV", tc.env)
+		t.Setenv("CORS_ORIGIN", "http://localhost:3000")
+		t.Setenv("CLOUDFLARE_ACCOUNT_ID", tc.account)
+		t.Setenv("CLOUDFLARE_API_TOKEN", tc.token)
+		cfg, err := config.LoadConfig()
+		require.NoError(t, err)
 		NewRouter(app, cfg, nil, nil, nil, nil, nil, nil, nil, nil)
 		res, err := app.Test(httptest.NewRequest("GET", "/api/v1/features/gift-recognition", nil))
 		require.NoError(t, err)

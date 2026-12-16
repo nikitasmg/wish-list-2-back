@@ -8,6 +8,7 @@ import (
 	"errors"
 	"image/jpeg"
 	"io"
+	"log"
 	"math"
 	"net/http"
 	"net/url"
@@ -55,14 +56,15 @@ type Gift struct {
 }
 
 type Client struct {
-	key, endpoint string
-	http          *http.Client
+	token, endpoint string
+	http            *http.Client
 }
 
-func New(key string) *Client {
+func New(accountID, token string) *Client {
 	return &Client{
-		key: key, endpoint: "https://integrate.api.nvidia.com/v1/chat/completions",
-		http: &http.Client{Timeout: 45 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
+		token:    token,
+		endpoint: "https://api.cloudflare.com/client/v4/accounts/" + url.PathEscape(accountID) + "/ai/run/@cf/google/gemma-4-26b-a4b-it",
+		http:     &http.Client{Timeout: 45 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 	}
 }
 
@@ -84,11 +86,11 @@ func (c *Client) Recognize(ctx context.Context, data []byte) (Gift, error) {
 		map[string]any{"type": "image_url", "image_url": map[string]string{"url": "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(data)}},
 	}
 	body, err := json.Marshal(map[string]any{
-		"model":       "nvidia/nemotron-3.5-super-vl-120b-a12b",
-		"messages":    []any{map[string]any{"role": "user", "content": content}},
-		"temperature": 0, "max_tokens": 512, "stream": false,
-		"chat_template_kwargs": map[string]bool{"enable_thinking": false},
-		"response_format":      json.RawMessage(responseFormat),
+		"messages":              []any{map[string]any{"role": "user", "content": content}},
+		"temperature":           0,
+		"max_completion_tokens": 768,
+		"chat_template_kwargs":  map[string]bool{"enable_thinking": false},
+		"response_format":       json.RawMessage(responseFormat),
 	})
 	if err != nil {
 		return Gift{}, ErrProvider
@@ -97,28 +99,37 @@ func (c *Client) Recognize(ctx context.Context, data []byte) (Gift, error) {
 	if err != nil {
 		return Gift{}, ErrProvider
 	}
-	req.Header.Set("Authorization", "Bearer "+c.key)
+	req.Header.Set("Authorization", "Bearer "+c.token)
 	req.Header.Set("Content-Type", "application/json")
 	res, err := c.http.Do(req)
 	if err != nil {
+		// В ошибке HTTP-клиента есть URL с ID аккаунта, не записываем его в лог.
+		log.Printf("gift recognition: Cloudflare request failed (timeout=%t)", errors.Is(err, context.DeadlineExceeded))
 		return Gift{}, ErrProvider
 	}
 	defer res.Body.Close()
-	if res.StatusCode == http.StatusTooManyRequests {
-		return Gift{}, ErrBusy
-	}
 	if res.StatusCode != http.StatusOK {
+		log.Printf("gift recognition: Cloudflare HTTP %d", res.StatusCode)
+		if res.StatusCode == http.StatusTooManyRequests {
+			return Gift{}, ErrBusy
+		}
 		return Gift{}, ErrProvider
 	}
 
-	var result struct {
-		Choices []struct{ Message struct{ Content string } }
+	var response struct {
+		Success bool
+		Result  struct {
+			Choices []struct{ Message struct{ Content string } }
+		}
 	}
-	if err := json.NewDecoder(io.LimitReader(res.Body, 64<<10)).Decode(&result); err != nil || len(result.Choices) == 0 {
+	err = json.NewDecoder(io.LimitReader(res.Body, 64<<10)).Decode(&response)
+	if err != nil || !response.Success || len(response.Result.Choices) == 0 {
+		log.Print("gift recognition: invalid Cloudflare response")
 		return Gift{}, ErrProvider
 	}
 	var gift Gift
-	if err := json.Unmarshal([]byte(result.Choices[0].Message.Content), &gift); err != nil {
+	if err := json.Unmarshal([]byte(response.Result.Choices[0].Message.Content), &gift); err != nil {
+		log.Print("gift recognition: invalid gift JSON")
 		return Gift{}, ErrProvider
 	}
 	gift.clean()
