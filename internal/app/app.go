@@ -159,7 +159,7 @@ func Run(cfg *config.Config) {
 	// или ссылкой на бота, который никому не ответит.
 	var santaOpts []santaUC.Option
 	if cfg.Notify.SMTPHost != "" || !production {
-		santaOpts = append(santaOpts, santaUC.WithMailer(mail))
+		santaOpts = append(santaOpts, santaUC.WithMailer(mail), santaUC.WithPublicURL(cfg.Notify.SantaPublicURL))
 	}
 	linkBot := cfg.Notify.TelegramBotUsername
 	if cfg.Notify.TelegramWebhookSecret == "" || cfg.Notify.TelegramBotToken == "" {

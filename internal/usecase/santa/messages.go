@@ -321,3 +321,12 @@ func botChatLimitText() string {
 func botChatTooLongText() string {
 	return "Сообщение длиннее 1000 символов — сократите и отправьте ещё раз."
 }
+
+func recoveryMessage(room entity.SantaRoom, link string) message {
+	return compose("Тайный Санта — новая личная ссылка", emailView{
+		Heading:    "Вход в комнату «" + room.Title + "»",
+		Lines:      []string{"Организатор запросил для вас новую личную ссылку. Она заменяет предыдущую. Ваши пожелания и результаты жеребьёвки сохранены."},
+		ButtonText: "Вернуться в комнату", URL: link,
+		Footer: "Не пересылайте эту ссылку. По ней можно войти от вашего имени и прочитать переписку.",
+	}, "")
+}

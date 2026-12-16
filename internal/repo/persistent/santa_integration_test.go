@@ -325,3 +325,30 @@ func TestSantaRepo_ParticipantsFrozenAfterDraw(t *testing.T) {
 func noNote(giverID uuid.UUID) entity.SantaNotification {
 	return entity.NewSantaNotification(giverID, entity.SantaNotifyDrawn, time.Now())
 }
+
+func TestSantaRepo_RotateParticipantTokenAfterDraw(t *testing.T) {
+	ctx := context.Background()
+	r := persistent.NewSantaRepo(setupSantaDB(t))
+	room := seedRoom(t, r, uuid.New())
+	seedParticipants(t, r, room.ID, 2)
+	now := time.Now()
+	p := entity.SantaParticipant{ID: uuid.New(), RoomID: room.ID, Name: "Аня", Wishes: "Книга", TokenHash: "old", Channel: entity.SantaChannelEmail, Email: "anya@example.com", EmailVerifiedAt: &now}
+	require.NoError(t, r.CreateParticipant(ctx, p))
+	require.NoError(t, r.Draw(ctx, room.ID, entity.SantaRoomOpen, circle(room.ID), noNote))
+	pair, err := r.GetAssignment(ctx, room.ID, p.ID)
+	require.NoError(t, err)
+	other := p
+	other.Email = "other@example.com"
+	require.ErrorIs(t, r.RotateParticipantToken(ctx, other, "invalid"), repo.ErrNotFound)
+	require.NoError(t, r.RotateParticipantToken(ctx, p, "new"))
+	require.ErrorIs(t, r.RotateParticipantToken(ctx, p, "stale"), repo.ErrNotFound)
+	_, err = r.GetParticipantByToken(ctx, room.ID, "old")
+	require.ErrorIs(t, err, repo.ErrNotFound)
+	found, err := r.GetParticipantByToken(ctx, room.ID, "new")
+	require.NoError(t, err)
+	assert.Equal(t, p.ID, found.ID)
+	assert.Equal(t, p.Wishes, found.Wishes)
+	after, err := r.GetAssignment(ctx, room.ID, p.ID)
+	require.NoError(t, err)
+	assert.Equal(t, pair, after)
+}

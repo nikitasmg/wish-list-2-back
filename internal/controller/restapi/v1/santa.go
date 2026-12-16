@@ -58,6 +58,7 @@ func NewSantaRouter(router fiber.Router, jwtSecret, webhookSecret string, uc use
 	rooms.Get("/:id", h.getRoom)
 	rooms.Patch("/:id", h.updateRoom)
 	rooms.Delete("/:id", h.deleteRoom)
+	rooms.Post("/:id/participants/:pid/recover", h.recoverParticipant)
 	rooms.Delete("/:id/participants/:pid", h.removeParticipant)
 	rooms.Post("/:id/draw", h.draw)
 	rooms.Post("/:id/redraw", h.redraw)
@@ -93,6 +94,8 @@ func santaError(c *fiber.Ctx, err error) error {
 	case errors.Is(err, usecase.ErrSantaUnavailable):
 		// Текст причины — из обёртки use case: «отправка почты пока не настроена…».
 		return c.Status(fiber.StatusServiceUnavailable).JSON(response.Error(err.Error()))
+	case errors.Is(err, usecase.ErrSantaRecoveryLimit):
+		return c.Status(fiber.StatusTooManyRequests).JSON(response.Error(usecase.ErrSantaRecoveryLimit.Error()))
 	case errors.Is(err, usecase.ErrSantaEmailLimit):
 		return c.Status(fiber.StatusTooManyRequests).JSON(response.Error(usecase.ErrSantaEmailLimit.Error()))
 	case errors.Is(err, usecase.ErrSantaNotFound):
@@ -251,6 +254,21 @@ func (h *santaHandler) deleteRoom(c *fiber.Ctx) error {
 		return err
 	}
 	if err := h.uc.DeleteRoom(c.Context(), userID, roomID); err != nil {
+		return santaError(c, err)
+	}
+	return c.JSON(response.Data(true))
+}
+
+func (h *santaHandler) recoverParticipant(c *fiber.Ctx) error {
+	userID, roomID, ok, err := ownerParams(c)
+	if !ok {
+		return err
+	}
+	pid, err := uuid.Parse(c.Params("pid"))
+	if err != nil {
+		return santaError(c, usecase.ErrSantaNotFound)
+	}
+	if err := h.uc.SendRecoveryLink(c.Context(), userID, roomID, pid); err != nil {
 		return santaError(c, err)
 	}
 	return c.JSON(response.Data(true))

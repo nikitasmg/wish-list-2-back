@@ -552,3 +552,23 @@ func TestSantaGiftReady_NotInDraw(t *testing.T) {
 	assert.Equal(t, http.StatusConflict, status)
 	assert.Contains(t, body, usecase.ErrSantaNotInDraw.Error())
 }
+
+func (m *MockSantaUC) SendRecoveryLink(ctx context.Context, ownerID, roomID, participantID uuid.UUID) error {
+	return m.Called(ctx, ownerID, roomID, participantID).Error(0)
+}
+
+func TestSantaRecoveryRequiresLoginAndReturnsOnlySuccess(t *testing.T) {
+	m := &MockSantaUC{}
+	owner, room, pid := uuid.New(), uuid.New(), uuid.New()
+	path := fmt.Sprintf("/api/v1/santa/rooms/%s/participants/%s/recover", room, pid)
+	app := newSantaApp(m)
+	status, _ := doReq(t, app, httptest.NewRequest(http.MethodPost, path, nil))
+	assert.Equal(t, http.StatusUnauthorized, status)
+	m.On("SendRecoveryLink", mock.Anything, owner, room, pid).Return(nil).Once()
+	req := httptest.NewRequest(http.MethodPost, path, nil)
+	req.Header.Set("Authorization", "Bearer "+makeTestToken(owner))
+	status, body := doReq(t, app, req)
+	require.Equal(t, http.StatusOK, status)
+	assert.JSONEq(t, `{"data":true}`, string(body))
+	m.AssertExpectations(t)
+}

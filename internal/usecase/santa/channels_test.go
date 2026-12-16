@@ -3,6 +3,7 @@ package santa
 import (
 	"context"
 	"errors"
+	"regexp"
 	"testing"
 	"time"
 
@@ -326,4 +327,64 @@ func TestNotifyView_PendingEmailKeepsReady(t *testing.T) {
 	assert.True(t, v.EmailPending)
 	assert.Equal(t, "old@example.com", v.Email)
 	assert.Equal(t, "new@example.com", v.PendingEmail)
+}
+
+func TestSendRecoveryLink(t *testing.T) {
+	for _, tc := range []string{"open", "drawn", "wrong owner", "wrong room", "unverified", "mail failure", "stale"} {
+		t.Run(tc, func(t *testing.T) {
+			sr := &mockrepo.MockSantaRepo{}
+			mail := &fakeMailer{}
+			uc := New(sr, nil, WithMailer(mail), WithPublicURL("https://santa.example/"))
+			ctx := context.Background()
+			owner := uuid.New()
+			room := entity.SantaRoom{ID: uuid.New(), OwnerID: owner, Slug: "abcdefgh", Status: entity.SantaRoomOpen}
+			if tc == "drawn" {
+				room.Status = entity.SantaRoomDrawn
+			}
+			p := entity.SantaParticipant{ID: uuid.New(), RoomID: room.ID, Email: "ok@example.com", PendingEmail: "pending@example.com", EmailVerifiedAt: &chNow, TokenHash: "old"}
+			sr.On("GetRoomByID", mock.Anything, room.ID).Return(room, nil)
+			if tc == "wrong owner" {
+				owner = uuid.New()
+			}
+			if tc == "wrong room" {
+				p.RoomID = uuid.New()
+			}
+			if tc == "unverified" {
+				p.EmailVerifiedAt = nil
+			}
+			if tc == "mail failure" {
+				mail.err = errors.New("smtp down")
+			}
+			if tc != "wrong owner" {
+				sr.On("GetParticipant", mock.Anything, p.ID).Return(p, nil)
+			}
+			if tc == "open" || tc == "drawn" || tc == "stale" {
+				var writeErr error
+				if tc == "stale" {
+					writeErr = repo.ErrNotFound
+				}
+				sr.On("RotateParticipantToken", mock.Anything, p, mock.Anything).Run(func(a mock.Arguments) {
+					require.Equal(t, p.Email, mail.to)
+					token := regexp.MustCompile(`https://santa.example/r/abcdefgh#t=([A-Za-z0-9_-]{43})`).FindStringSubmatch(mail.text)
+					require.Len(t, token, 2)
+					assert.Equal(t, hashToken(token[1]), a.String(2))
+				}).Return(writeErr).Once()
+			}
+			err := uc.SendRecoveryLink(ctx, owner, room.ID, p.ID)
+			switch tc {
+			case "open", "drawn":
+				require.NoError(t, err)
+				require.ErrorIs(t, uc.SendRecoveryLink(ctx, owner, room.ID, p.ID), usecase.ErrSantaRecoveryLimit)
+				assert.Equal(t, 1, mail.calls)
+			case "mail failure":
+				assert.ErrorIs(t, err, usecase.ErrSantaUnavailable)
+			case "stale":
+				assert.ErrorIs(t, err, usecase.ErrSantaNotFound)
+			default:
+				require.Error(t, err)
+				assert.Zero(t, mail.calls)
+			}
+			sr.AssertExpectations(t)
+		})
+	}
 }
