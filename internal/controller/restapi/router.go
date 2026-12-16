@@ -16,6 +16,7 @@ import (
 	"main/internal/controller/restapi/middleware"
 	v1 "main/internal/controller/restapi/v1"
 	"main/internal/usecase"
+	"main/internal/usecase/recognition"
 )
 
 func NewRouter(
@@ -67,5 +68,14 @@ func NewRouter(
 	// До основного роутера: см. комментарий у NewSantaRouter.
 	v1.NewAuthRouter(app, authService, cfg.Auth.CookieDomain, cfg.App.Env == "production")
 	v1.NewSantaRouter(app, cfg.Auth.JWTSecret, cfg.Notify.TelegramWebhookSecret, santaUC, authService)
+	// Наличие настройки проверяется при запуске API. В браузер передаём только флаг.
+	recognitionEnabled := cfg.NVIDIAKey != ""
+	app.Get("/api/v1/features/gift-recognition", func(c *fiber.Ctx) error {
+		c.Set("Cache-Control", "no-store")
+		return c.JSON(fiber.Map{"enabled": recognitionEnabled})
+	})
+	if recognitionEnabled {
+		v1.NewRecognitionRouter(app, authService, recognition.New(cfg.NVIDIAKey).Recognize)
+	}
 	v1.NewRouter(app, cfg.Auth.JWTSecret, cfg.Auth.CookieDomain, cfg.App.Env == "production", userUC, wishlistUC, presentUC, uploadUC, guestDataUC, templateUC, authService)
 }

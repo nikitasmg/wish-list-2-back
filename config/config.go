@@ -10,6 +10,8 @@ import (
 )
 
 type Config struct {
+	NVIDIAKey string
+
 	App    AppConfig
 	DB     DBConfig
 	Auth   AuthConfig
@@ -76,6 +78,8 @@ func LoadConfig() (*Config, error) {
 	_ = godotenv.Load()
 
 	cfg := &Config{
+		NVIDIAKey: strings.TrimSpace(getEnv("NVIDIA_API_KEY", "")),
+
 		App: AppConfig{
 			Port:       getEnv("PORT", "8080"),
 			CORSOrigin: getEnv("CORS_ORIGIN", "https://prosto-namekni.ru"),
