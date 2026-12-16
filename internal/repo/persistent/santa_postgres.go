@@ -428,3 +428,18 @@ func (r *santaRepo) DrawScheduled(ctx context.Context, roomID uuid.UUID, now tim
 	}
 	return outcome, nil
 }
+
+// Не активируем отправленную ссылку, если за время отправки поменялась почта или ссылка.
+func (r *santaRepo) RotateParticipantToken(ctx context.Context, p entity.SantaParticipant, newHash string) error {
+	res := r.db.WithContext(ctx).Model(&SantaParticipantModel{}).
+		Where("id = ? AND room_id = ? AND token_hash = ?", p.ID, p.RoomID, p.TokenHash).
+		Where("email = ? AND email_verified_at IS NOT NULL", p.Email).
+		UpdateColumn("token_hash", newHash)
+	if res.Error != nil {
+		return santaErr("santaRepo.RotateParticipantToken", res.Error)
+	}
+	if res.RowsAffected == 0 {
+		return repo.ErrNotFound
+	}
+	return nil
+}

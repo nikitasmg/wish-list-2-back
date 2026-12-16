@@ -164,6 +164,7 @@ type SantaRepo interface {
 	UpdateParticipant(ctx context.Context, p entity.SantaParticipant, notes ...entity.SantaNotification) error
 	// DeleteParticipant под блокировкой комнаты: не open — ErrStatusMismatch,
 	// участника нет — ErrNotFound.
+	RotateParticipantToken(ctx context.Context, p entity.SantaParticipant, newHash string) error
 	DeleteParticipant(ctx context.Context, id uuid.UUID) error
 
 	// Каналы уведомлений.

@@ -196,3 +196,7 @@ func (m *MockSantaRepo) FindChatNotification(ctx context.Context, chatID, tgMess
 func (m *MockSantaRepo) SetGiftReady(ctx context.Context, roomID, participantID uuid.UUID, ready bool) error {
 	return m.Called(ctx, roomID, participantID, ready).Error(0)
 }
+
+func (m *MockSantaRepo) RotateParticipantToken(ctx context.Context, p entity.SantaParticipant, newHash string) error {
+	return m.Called(ctx, p, newHash).Error(0)
+}

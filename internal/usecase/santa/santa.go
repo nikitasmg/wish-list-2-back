@@ -19,18 +19,22 @@ const (
 )
 
 type santaUseCase struct {
-	santa       repo.SantaRepo
-	users       repo.UserRepo
-	shuffle     shuffleFunc
-	now         func() time.Time
-	mailer      usecase.Mailer
-	tg          usecase.TelegramSender
-	botUsername string
-	emailQuota  *emailQuota
+	santa         repo.SantaRepo
+	users         repo.UserRepo
+	shuffle       shuffleFunc
+	now           func() time.Time
+	publicURL     string
+	recoveryQuota *emailQuota
+	mailer        usecase.Mailer
+	tg            usecase.TelegramSender
+	botUsername   string
+	emailQuota    *emailQuota
 }
 
 // Option подключает каналы уведомлений; без них use case работает как на этапе 1.
 type Option func(*santaUseCase)
+
+func WithPublicURL(url string) Option { return func(uc *santaUseCase) { uc.publicURL = url } }
 
 // WithMailer — почта для кодов. Без него RequestEmailCode отвечает
 // ErrSantaUnavailable: в продакшене без SMTP мейлер не передают, чтобы код
@@ -50,7 +54,8 @@ func WithTelegram(tg usecase.TelegramSender, botUsername string) Option {
 func New(santaRepo repo.SantaRepo, userRepo repo.UserRepo, opts ...Option) usecase.SantaUseCase {
 	uc := &santaUseCase{
 		santa: santaRepo, users: userRepo, shuffle: cryptoShuffle, now: time.Now,
-		emailQuota: newEmailQuota(emailCodesPerHour, emailQuotaWindow),
+		recoveryQuota: newEmailQuota(1, time.Minute),
+		emailQuota:    newEmailQuota(emailCodesPerHour, emailQuotaWindow),
 	}
 	for _, opt := range opts {
 		opt(uc)
@@ -195,7 +200,8 @@ func (uc *santaUseCase) GetRoom(ctx context.Context, ownerID, roomID uuid.UUID) 
 	for i, p := range ps {
 		views[i] = usecase.SantaParticipantView{
 			ID: p.ID, Name: p.Name, HasWishes: p.Wishes != "", HasWishlist: p.WishlistURL != "", Ready: p.Ready(),
-			IsOwner: p.UserID != nil && *p.UserID == room.OwnerID, CreatedAt: p.CreatedAt,
+			CanRecover: p.Email != "" && p.EmailVerifiedAt != nil,
+			IsOwner:    p.UserID != nil && *p.UserID == room.OwnerID, CreatedAt: p.CreatedAt,
 		}
 		if p.GiftReady {
 			giftsReady++
@@ -283,4 +289,48 @@ func (uc *santaUseCase) RemoveParticipant(ctx context.Context, ownerID, roomID, 
 		return usecase.ErrSantaNotFound
 	}
 	return err
+}
+
+// SendRecoveryLink отправляет секрет только участнику. Организатор не получает ни адрес, ни токен.
+func (uc *santaUseCase) SendRecoveryLink(ctx context.Context, ownerID, roomID, participantID uuid.UUID) error {
+	room, err := uc.ownedRoom(ctx, ownerID, roomID)
+	if err != nil {
+		return err
+	}
+	p, err := uc.santa.GetParticipant(ctx, participantID)
+	if errors.Is(err, repo.ErrNotFound) || (err == nil && p.RoomID != room.ID) {
+		return usecase.ErrSantaNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if p.Email == "" || p.EmailVerifiedAt == nil {
+		return invalid("участник ещё не подтвердил почту")
+	}
+	if uc.mailer == nil || uc.publicURL == "" {
+		return unavailable("отправка ссылок пока не настроена")
+	}
+	now := uc.now()
+	if !uc.recoveryQuota.take(p.Email, now) {
+		return usecase.ErrSantaRecoveryLimit
+	}
+	if !uc.emailQuota.take(p.Email, now) {
+		return usecase.ErrSantaEmailLimit
+	}
+	raw, hash, err := newToken()
+	if err != nil {
+		return err
+	}
+	msg := recoveryMessage(room, roomLink(uc.publicURL, room.Slug)+"#t="+raw)
+	if err := uc.mailer.Send(ctx, p.Email, msg.Subject, msg.HTML, msg.Text); err != nil {
+		return unavailable("не удалось отправить ссылку — попробуйте через минуту")
+	}
+	// До успешной отправки старая ссылка продолжает работать.
+	if err := uc.santa.RotateParticipantToken(ctx, p, hash); err != nil {
+		if errors.Is(err, repo.ErrNotFound) {
+			return usecase.ErrSantaNotFound
+		}
+		return err
+	}
+	return nil
 }

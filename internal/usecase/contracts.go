@@ -358,7 +358,8 @@ var (
 	ErrSantaEmailTaken = errors.New("этот адрес уже у другого участника комнаты")
 	// ErrSantaEmailLimit — на адрес за последний час ушло слишком много кодов
 	// (из любых комнат): защита от рассылки кодов на чужую почту.
-	ErrSantaEmailLimit = errors.New("на этот адрес уже отправили много кодов — попробуйте через час")
+	ErrSantaEmailLimit    = errors.New("на этот адрес уже отправили много писем — попробуйте через час")
+	ErrSantaRecoveryLimit = errors.New("повторите отправку ссылки через минуту")
 	// ErrSantaUnavailable — канал уведомлений не настроен на сервере (503).
 	// Конкретная причина — в тексте обёрнутой ошибки.
 	ErrSantaUnavailable = errors.New("канал уведомлений пока не настроен")
@@ -402,6 +403,7 @@ type SantaRoomSummary struct {
 type SantaParticipantView struct {
 	ID          uuid.UUID `json:"id"`
 	Name        string    `json:"name"`
+	CanRecover  bool      `json:"canRecover"`
 	HasWishes   bool      `json:"hasWishes"`
 	HasWishlist bool      `json:"hasWishlist"`
 	Ready       bool      `json:"ready"`
@@ -516,6 +518,7 @@ type SantaUseCase interface {
 	GetRoom(ctx context.Context, ownerID, roomID uuid.UUID) (SantaRoomDetails, error)
 	UpdateRoom(ctx context.Context, ownerID, roomID uuid.UUID, in SantaRoomInput) (entity.SantaRoom, error)
 	DeleteRoom(ctx context.Context, ownerID, roomID uuid.UUID) error
+	SendRecoveryLink(ctx context.Context, ownerID, roomID, participantID uuid.UUID) error
 	RemoveParticipant(ctx context.Context, ownerID, roomID, participantID uuid.UUID) error
 	// Draw тянет пары; уже прошла — ErrSantaDrawn, меньше 3 — ErrSantaTooFew.
 	Draw(ctx context.Context, ownerID, roomID uuid.UUID) error
